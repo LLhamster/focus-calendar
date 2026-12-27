@@ -238,7 +238,7 @@ function App() {
             </svg>
             <span>退出应用</span>
           </button>
-          <div className="sidebar-version">v0.4.2 · Local First</div>
+          <div className="sidebar-version">v0.5.0 · Local First</div>
         </div>
       </aside>
 
