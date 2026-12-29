@@ -1,18 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod analysis;
-mod auth;
-mod backlog;
+use focus_calendar::{
+    analysis, auth, backlog, cross_device, database, export, google_sync, reports, tasks, timer,
+    updater,
+};
+
 mod commands;
-mod cross_device;
-mod database;
 mod desktop;
-mod export;
-mod google_sync;
 mod lifecycle;
-mod reports;
-mod tasks;
-mod timer;
 
 use tauri::Manager;
 
@@ -154,7 +149,10 @@ fn main() {
             commands::save_backlog_sync_dir,
             commands::detect_cloud_sync_dirs,
             commands::sync_backlog_folder,
-            commands::sync_backlog_google
+            commands::sync_backlog_google,
+            commands::check_for_updates,
+            commands::open_release_page,
+            commands::download_and_launch_update
         ])
         .run(tauri::generate_context!())
         .expect("Failed to run Focus Calendar desktop application");

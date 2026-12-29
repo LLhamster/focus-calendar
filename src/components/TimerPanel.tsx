@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { SelectField } from './SelectField';
 import { isTauri } from '@tauri-apps/api/core';
 import { timerService, type TimerAction, type TimerSnapshot } from '../services/timer';
 import { errorMessage, type Task } from '../services/tasks';
@@ -232,16 +233,25 @@ export function TimerPanel({
         </div>
       </div>
       {state === 'idle' && <fieldset disabled={busy || !!retry || !snapshot} className="timer-settings">
-        <label>关联任务<select value={taskId} onChange={event => setSelected(event.target.value)}>{choices.length === 0 && <option value="">先创建一个待完成任务</option>}{choices.map(task => <option key={task.task_id} value={task.task_id}>{task.title}</option>)}</select></label>
+        <label>关联任务<SelectField
+          value={taskId}
+          onChange={setSelected}
+          disabled={busy || !!retry || !snapshot}
+          placeholder="先创建一个待完成任务"
+          options={choices.length === 0 ? [{ value: '', label: '先创建一个待完成任务', disabled: true }] : choices.map(task => ({ value: task.task_id, label: task.title }))}
+        /></label>
         <label>专注（分钟）<input type="number" min="0.001" max="1440" step="any" value={focus} onChange={event => setFocus(event.target.value)} /></label>
         <label>短休息（分钟）<input type="number" min="0.001" max="1440" step="any" value={shortBreak} onChange={event => setShortBreak(event.target.value)} /></label>
         <label>长休息（分钟）<input type="number" min="0.001" max="1440" step="any" value={longBreak} onChange={event => setLongBreak(event.target.value)} /></label>
       </fieldset>}
       {state === 'recovery_required' && <div className="recovery-details"><p>检测到{snapshot?.recovery?.reason === 'suspend_resumed' || snapshot?.recovery?.reason === 'suspend' ? '系统休眠' : '重启或时间异常'}。只保留已确认专注时间，未知间隙不会自动计入。</p>{snapshot?.recovery && <><p>上次确认：{new Date(snapshot.recovery.from_utc).toLocaleString()}<br />检测时间：{new Date(snapshot.recovery.to_utc).toLocaleString()}</p><p>可补计上限 {(snapshot.recovery.max_credit_ms / 1000).toFixed(3)} 秒。已知休眠时间不允许补计；其他未知区间最多确认 5 秒。</p><label>确认补计（秒）<input aria-label="确认补计秒数" type="number" min="0" step="0.001" max={snapshot.recovery.max_credit_ms / 1000} value={creditSeconds} onChange={event => setCreditSeconds(event.target.value)} disabled={busy || !!retry || snapshot.exit_requested} /></label></>}</div>}
       {state === 'focusing' && <div className="pause-reason-row">
-        <label>暂停原因<span>选填</span><select value={pauseCode} onChange={event => setPauseCode(event.target.value)} disabled={busy || !!retry}>
-          {Object.entries(pauseReasonLabels).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
-        </select></label>
+        <label>暂停原因<span>选填</span><SelectField
+          value={pauseCode}
+          onChange={setPauseCode}
+          disabled={busy || !!retry}
+          options={Object.entries(pauseReasonLabels).map(([code, label]) => ({ value: code, label }))}
+        /></label>
         <label>暂停说明<span>选填</span><input type="text" maxLength={500} value={pauseText} onChange={event => setPauseText(event.target.value)} placeholder="如：临时会议、思路卡住" disabled={busy || !!retry} /></label>
       </div>}
       {(state === 'finished' || state === 'cancelled') && snapshot?.session && <details className="reflection-box">
@@ -249,10 +259,15 @@ export function TimerPanel({
         <fieldset disabled={reviewBusy || busy}>
           <label>实际产出<span>选填</span><input type="text" maxLength={4000} value={reviewOutcome} onChange={event => setReviewOutcome(event.target.value)} placeholder="本次具体完成了什么？" /></label>
           <label>未完成原因<span>选填</span><input type="text" maxLength={4000} value={reviewUnfinished} onChange={event => setReviewUnfinished(event.target.value)} placeholder="如有未完成部分，主要卡在哪里？" /></label>
-          <label>主观专注评分<span>选填，1–5 分</span><select value={reviewRating} onChange={event => setReviewRating(event.target.value)}>
-            <option value="">不评分</option>
-            {[5, 4, 3, 2, 1].map(score => <option key={score} value={String(score)}>{score} 分</option>)}
-          </select></label>
+          <label>主观专注评分<span>选填，1–5 分</span><SelectField
+            value={reviewRating}
+            onChange={setReviewRating}
+            disabled={reviewBusy || busy}
+            options={[
+              { value: '', label: '不评分' },
+              ...[5, 4, 3, 2, 1].map(score => ({ value: String(score), label: `${score} 分` })),
+            ]}
+          /></label>
           <div className="form-actions"><button type="button" className="hero-btn-primary" onClick={() => void saveReflection()}>{reviewBusy ? '正在保存…' : '保存复盘'}</button></div>
         </fieldset>
         {reviewNotice && <p role="status" className="notice">{reviewNotice}</p>}

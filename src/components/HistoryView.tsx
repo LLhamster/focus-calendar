@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { SelectField } from './SelectField';
 import { isTauri } from '@tauri-apps/api/core';
 import {
   desktopService, duration, localTime, noteCategoryLabels, pauseReasonLabels,
@@ -153,10 +154,14 @@ export function HistoryView({ report, date, onDate }: { report: DayReport | null
             <label>开始日期<input type="date" value={exportStart} onChange={e => setExportStart(e.target.value)} required /></label>
             <label>结束日期<input type="date" value={exportEnd} onChange={e => setExportEnd(e.target.value)} required /></label>
           </div>
-          <label>任务范围<select value={exportTaskId} onChange={e => setExportTaskId(e.target.value)}>
-            <option value="">全部任务</option>
-            {exportTasks.map(task => <option key={task.task_id} value={task.task_id}>{task.title}</option>)}
-          </select></label>
+          <label>任务范围<SelectField
+            value={exportTaskId}
+            onChange={setExportTaskId}
+            options={[
+              { value: '', label: '全部任务' },
+              ...exportTasks.map(task => ({ value: task.task_id, label: task.title })),
+            ]}
+          /></label>
           <label>导出目录<input type="text" value={exportDir} onChange={e => setExportDir(e.target.value)} placeholder="请输入目标目录路径" required /></label>
           <div className="form-actions">
             <button type="submit">{busy === 'export' ? '正在导出…' : '导出 ZIP 包'}</button>
@@ -198,13 +203,20 @@ export function HistoryView({ report, date, onDate }: { report: DayReport | null
           {draft && <form className="note-form" onSubmit={e => void submitNote(e, session)}>
             <h4>{draft.supersedes_id ? '修订复盘笔记（将保留旧版本）' : '添加复盘笔记'}</h4>
             <fieldset disabled={busy !== null}>
-              <label>类别<select value={draft.category} disabled={!!draft.supersedes_id} onChange={e => setDrafts(current => ({ ...current, [session.session_id]: { ...draft, category: e.target.value as ExecutionNote['category'] } }))}>
-                {Object.entries(noteCategoryLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-              </select></label>
-              <label>主观专注评分<span>选填，1–5 分</span><select value={draft.rating} onChange={e => setDrafts(current => ({ ...current, [session.session_id]: { ...draft, rating: e.target.value } }))}>
-                <option value="">不评分</option>
-                {[5, 4, 3, 2, 1].map(score => <option key={score} value={String(score)}>{score} 分</option>)}
-              </select></label>
+              <label>类别<SelectField
+                value={draft.category}
+                disabled={!!draft.supersedes_id}
+                onChange={next => setDrafts(current => ({ ...current, [session.session_id]: { ...draft, category: next as ExecutionNote['category'] } }))}
+                options={Object.entries(noteCategoryLabels).map(([key, label]) => ({ value: key, label }))}
+              /></label>
+              <label>主观专注评分<span>选填，1–5 分</span><SelectField
+                value={draft.rating}
+                onChange={next => setDrafts(current => ({ ...current, [session.session_id]: { ...draft, rating: next } }))}
+                options={[
+                  { value: '', label: '不评分' },
+                  ...[5, 4, 3, 2, 1].map(score => ({ value: String(score), label: `${score} 分` })),
+                ]}
+              /></label>
               <label>内容<textarea rows={2} maxLength={4000} value={draft.content} onChange={e => setDrafts(current => ({ ...current, [session.session_id]: { ...draft, content: e.target.value } }))} placeholder="写下产出、中断原因或复盘想法" /></label>
               <div className="form-actions">
                 <button type="submit">{draft.supersedes_id ? '保存新版本' : '保存笔记'}</button>

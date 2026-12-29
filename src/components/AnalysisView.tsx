@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { SelectField } from './SelectField';
 import { isTauri } from '@tauri-apps/api/core';
 import {
   desktopService, duration, localTime,
@@ -125,10 +126,14 @@ export function AnalysisView({ timeZone, defaultDate }: { timeZone: string; defa
         <label>开始日期<input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} /></label>
         <label>结束日期<input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} /></label>
       </div>
-      <label>任务范围<select value={taskId} onChange={e => setTaskId(e.target.value)}>
-        <option value="">全部任务</option>
-        {tasks.map(t => <option key={t.task_id} value={t.task_id}>{t.title}</option>)}
-      </select></label>
+      <label>任务范围<SelectField
+        value={taskId}
+        onChange={setTaskId}
+        options={[
+          { value: '', label: '全部任务' },
+          ...tasks.map(t => ({ value: t.task_id, label: t.title })),
+        ]}
+      /></label>
       <div className="form-actions">
         <button type="button" className="secondary" disabled={busy} onClick={() => void buildPreview()}>生成发送预览</button>
         {preview && <button type="button" disabled={busy || !config.enabled} onClick={() => void confirmAndRun()}>确认发送并运行模型分析</button>}

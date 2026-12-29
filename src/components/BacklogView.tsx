@@ -88,9 +88,35 @@ export function BacklogView({
     }
   }, [includeClosed, onCountChange]);
 
+  const refreshListQuietly = useCallback(async () => {
+    if (!isTauri()) return;
+    try {
+      const list = await backlogService.list(includeClosed);
+      setItems(list);
+      onCountChange(list.filter(i => i.status === 'open').length);
+    } catch {
+      /* ignore transient background refresh failure */
+    }
+  }, [includeClosed, onCountChange]);
+
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    const onFocus = () => void refreshListQuietly();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshListQuietly();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [refreshListQuietly]);
 
   const autoSyncFolderIfConfigured = useCallback(async () => {
     if (!isTauri() || !syncSettings?.sync_dir.trim()) return;

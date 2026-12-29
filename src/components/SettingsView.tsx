@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { SelectField } from './SelectField';
 import { isTauri } from '@tauri-apps/api/core';
 import {
   desktopService, duration, type CrossDeviceSummary, type DesktopSettings, type GoogleAccount,
   type GoogleCalendar, type HealthReport, type RecordsCalendarCandidate, type SyncConflict,
-  type SyncStatusSummary,
+  type SyncStatusSummary, type ThemeMode, type UpdateCheckResult,
 } from '../services/reports';
 import { errorMessage } from '../services/tasks';
 
@@ -17,8 +18,18 @@ const syncStateLabels: Record<string, string> = {
   reauth_required: '需重新授权', disconnected: '未连接', idle: '未选择日历或未同步',
 };
 
-export function SettingsView({ settings, onSaved }: { settings: DesktopSettings; onSaved: (settings: DesktopSettings) => void }) {
-  const [draft, setDraft] = useState(settings);
+export function SettingsView({
+  settings,
+  onSaved,
+  initialUpdate = null,
+  onUpdateChecked,
+}: {
+  settings: DesktopSettings;
+  onSaved: (settings: DesktopSettings) => void;
+  initialUpdate?: UpdateCheckResult | null;
+  onUpdateChecked?: (result: UpdateCheckResult | null) => void;
+}) {
+  const [draft, setDraft] = useState<DesktopSettings>({ ...settings, theme: settings.theme ?? 'system' });
   const [durations, setDurations] = useState({ focus_ms: String(settings.focus_ms / 60000), short_break_ms: String(settings.short_break_ms / 60000), long_break_ms: String(settings.long_break_ms / 60000) });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -35,6 +46,58 @@ export function SettingsView({ settings, onSaved }: { settings: DesktopSettings;
   const [restorePath, setRestorePath] = useState('');
   const [health, setHealth] = useState<HealthReport | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(initialUpdate);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState('');
+  const [updateError, setUpdateError] = useState('');
+
+  useEffect(() => {
+    setDraft(cur => ({ ...cur, theme: settings.theme ?? 'system' }));
+  }, [settings.theme]);
+
+  useEffect(() => {
+    if (initialUpdate) setUpdateResult(initialUpdate);
+  }, [initialUpdate]);
+
+  async function checkUpdates() {
+    setUpdateBusy(true); setUpdateError(''); setUpdateMessage('');
+    try {
+      const res = await desktopService.checkForUpdates();
+      setUpdateResult(res);
+      onUpdateChecked?.(res);
+      setUpdateMessage(res.has_update ? `发现新版本 v${res.latest_version}` : `当前已是最新版本（v${res.current_version}）。`);
+    } catch (failure) {
+      setUpdateError(errorMessage(failure));
+    } finally {
+      setUpdateBusy(false);
+    }
+  }
+
+  async function downloadUpdate() {
+    if (!updateResult?.download_url || !updateResult.asset_name) return;
+    setUpdateBusy(true); setUpdateError(''); setUpdateMessage('正在从 GitHub Releases 下载安装包…');
+    try {
+      const res = await desktopService.downloadAndLaunchUpdate(updateResult.download_url, updateResult.asset_name);
+      const mb = (res.bytes_written / 1024 / 1024).toFixed(1);
+      setUpdateMessage(res.launched
+        ? `已下载 ${res.asset_name}（${mb} MB）并启动安装程序。`
+        : `已下载至 ${res.file_path}（${mb} MB），请手动运行安装。`);
+    } catch (failure) {
+      setUpdateMessage('');
+      setUpdateError(errorMessage(failure));
+    } finally {
+      setUpdateBusy(false);
+    }
+  }
+
+  async function openRelease() {
+    if (!updateResult?.release_url) return;
+    try {
+      await desktopService.openReleasePage(updateResult.release_url);
+    } catch (failure) {
+      setUpdateError(errorMessage(failure));
+    }
+  }
 
   async function loadAccountDetails(accountList: GoogleAccount[]) {
     for (const acc of accountList) {
@@ -235,6 +298,17 @@ export function SettingsView({ settings, onSaved }: { settings: DesktopSettings;
       <datalist id="time-zones">{['Asia/Shanghai', 'UTC', 'Asia/Tokyo', 'Europe/London', 'America/New_York'].map(zone => <option key={zone} value={zone} />)}</datalist>
       <p>使用 IANA 时区名称；改变时区会重新分摊日期，不改写记录的总时长。</p>
       {([['focus_ms', '默认专注'], ['short_break_ms', '默认短休息'], ['long_break_ms', '默认长休息']] as const).map(([key, label]) => <label key={key}>{label}（分钟）<input required type="number" min="0.001" max="1440" step="any" value={durations[key]} onChange={event => setDurations({ ...durations, [key]: event.target.value })} /></label>)}
+      <label>外观主题
+        <SelectField
+          value={draft.theme ?? 'system'}
+          onChange={next => setDraft({ ...draft, theme: next as ThemeMode })}
+          options={[
+            { value: 'system', label: '跟随系统' },
+            { value: 'light', label: '浅色模式' },
+            { value: 'dark', label: '黑夜模式' },
+          ]}
+        />
+      </label>
       <label className="checkbox-label"><input type="checkbox" checked={draft.notifications_enabled} onChange={event => setDraft({ ...draft, notifications_enabled: event.target.checked })} />周期自然完成时请求系统通知</label>
       <p>系统可能受免打扰或通知权限影响。Windows 调试版可能显示 PowerShell 名称；正式安装后的通知需另行验收。</p>
       <label className="checkbox-label"><input type="checkbox" checked={draft.close_to_tray} onChange={event => setDraft({ ...draft, close_to_tray: event.target.checked })} />关闭窗口时收起到托盘，继续计时</label>
@@ -319,6 +393,27 @@ export function SettingsView({ settings, onSaved }: { settings: DesktopSettings;
         <button type="button" className="text-button" disabled={authBusy || !restorePath.trim()} onClick={() => void runRestore()}>校验并安全恢复备份</button>
       </div>
       {health && <p className="view-note">v{health.schema_version} · {health.integrity_check} · {health.journal_mode} · 任务 {health.tasks_count} · 周期 {health.sessions_count} · 片段 {health.segments_count} · 事件 {health.events_count} · 笔记 {health.notes_count} · 分析 {health.analysis_runs_count} · 查询 {health.query_elapsed_ms} ms</p>}
+    </div>
+    <div className="reflection-box">
+      <h2>软件更新（GitHub Releases）</h2>
+      <p className="view-note">检查 <code>LLhamster/focus-calendar</code> 仓库的最新正式 Release，支持一键下载安装包并启动安装。</p>
+      <p className="view-note">当前版本：<strong>v{updateResult?.current_version ?? '0.5.3'}</strong>{updateResult ? ` · 最新版本：v${updateResult.latest_version}` : ''}</p>
+      <div className="form-actions">
+        <button type="button" disabled={updateBusy} onClick={() => void checkUpdates()}>{updateBusy ? '检查中…' : '检查更新'}</button>
+        {updateResult?.has_update && updateResult.download_url && updateResult.asset_name && (
+          <button type="button" className="secondary" disabled={updateBusy} onClick={() => void downloadUpdate()}>
+            下载并安装 {updateResult.asset_name}{updateResult.asset_size ? `（${(updateResult.asset_size / 1024 / 1024).toFixed(1)} MB）` : ''}
+          </button>
+        )}
+        {updateResult?.release_url && (
+          <button type="button" className="text-button" disabled={updateBusy} onClick={() => void openRelease()}>打开 GitHub Release 页面</button>
+        )}
+      </div>
+      {updateMessage && <p role="status" className="notice">{updateMessage}</p>}
+      {updateError && <p role="alert" className="error">{updateError}</p>}
+      {updateResult?.has_update && updateResult.release_notes && (
+        <pre className="update-notes">{updateResult.release_notes}</pre>
+      )}
     </div>
   </section>;
 }

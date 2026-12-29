@@ -2,7 +2,7 @@ use crate::auth::{
     ensure_valid_access_token, percent_encode, CredentialStore, HttpTransport, OAuthEndpoints,
 };
 use crate::cross_device::FC_SCHEMA_VERSION;
-use crate::database::repositories::TaskRepository;
+use crate::database::repositories::{BacklogSyncStore, TaskRepository};
 use crate::google_sync::{CalendarApiEndpoints, GoogleEvent};
 use crate::tasks::AppError;
 use serde::{Deserialize, Serialize};
@@ -168,8 +168,8 @@ fn sanitize_device_filename(device_id: &str) -> String {
 
 /// Synchronize backlog items through a local cloud-synced folder (e.g., Google Drive / OneDrive / iCloud).
 /// Each device only writes its own `backlog-device-<id>.json` file and reads peers' files to avoid conflicts.
-pub fn sync_backlog_folder(
-    repo: &mut TaskRepository,
+pub fn sync_backlog_folder<S: BacklogSyncStore>(
+    repo: &mut S,
     sync_dir_override: Option<&str>,
 ) -> Result<BacklogSyncReport, AppError> {
     let settings = repo.backlog_sync_settings()?;

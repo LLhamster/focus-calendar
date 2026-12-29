@@ -534,14 +534,14 @@ mod win_http {
         Ok((secure, host, port, path.to_owned()))
     }
 
-    fn send(
+    pub(crate) fn send_bytes(
         method: &str,
         url: &str,
         headers: &[(&str, &str)],
         body: Option<&str>,
-    ) -> Result<HttpResponse, AppError> {
+    ) -> Result<(u16, Vec<u8>), AppError> {
         let (secure, host, port, path) = parse_url(url)?;
-        let agent = to_wide("FocusCalendar/0.1.1");
+        let agent = to_wide(concat!("FocusCalendar/", env!("CARGO_PKG_VERSION")));
         let session = HandleGuard(unsafe {
             WinHttpOpen(
                 agent.as_ptr(),
@@ -637,12 +637,19 @@ mod win_http {
             chunk.truncate(read as usize);
             response_bytes.extend_from_slice(&chunk);
         }
+        Ok((status as u16, response_bytes))
+    }
+
+    fn send(
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Option<&str>,
+    ) -> Result<HttpResponse, AppError> {
+        let (status, response_bytes) = send_bytes(method, url, headers, body)?;
         let body = String::from_utf8(response_bytes)
             .map_err(|e| AppError::new("network", format!("响应编码无效：{e}")))?;
-        Ok(HttpResponse {
-            status: status as u16,
-            body,
-        })
+        Ok(HttpResponse { status, body })
     }
 
     impl HttpTransport for WinHttpTransport {
@@ -715,6 +722,11 @@ mod win_http {
             send("DELETE", url, &headers, None)
         }
     }
+}
+
+#[cfg(target_os = "windows")]
+pub fn winhttp_get_bytes(url: &str, headers: &[(&str, &str)]) -> Result<(u16, Vec<u8>), AppError> {
+    win_http::send_bytes("GET", url, headers, None)
 }
 
 pub fn default_http_transport() -> Box<dyn HttpTransport> {

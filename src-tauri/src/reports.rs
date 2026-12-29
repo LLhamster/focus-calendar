@@ -2,6 +2,10 @@ use crate::tasks::AppError;
 use chrono::{NaiveDate, TimeZone};
 use serde::{Deserialize, Serialize};
 
+fn default_theme() -> String {
+    "system".into()
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DesktopSettings {
@@ -11,6 +15,8 @@ pub struct DesktopSettings {
     pub long_break_ms: i64,
     pub notifications_enabled: bool,
     pub close_to_tray: bool,
+    #[serde(default = "default_theme")]
+    pub theme: String,
 }
 
 impl Default for DesktopSettings {
@@ -22,6 +28,7 @@ impl Default for DesktopSettings {
             long_break_ms: 900000,
             notifications_enabled: true,
             close_to_tray: true,
+            theme: default_theme(),
         }
     }
 }
@@ -39,6 +46,9 @@ impl DesktopSettings {
                 "validation",
                 "周期时长需大于 0 且不超过 24 小时",
             ));
+        }
+        if !matches!(self.theme.as_str(), "light" | "dark" | "system") {
+            return Err(AppError::new("validation", "外观主题设置无效"));
         }
         Ok(())
     }

@@ -812,7 +812,7 @@ pub fn sync_backlog_folder(
     sync_dir: Option<String>,
 ) -> Result<crate::backlog::BacklogSyncReport, AppError> {
     let mut repo = repository(&state)?;
-    crate::backlog::sync_backlog_folder(&mut repo, sync_dir.as_deref())
+    crate::backlog::sync_backlog_folder(&mut *repo, sync_dir.as_deref())
 }
 
 #[tauri::command]
@@ -840,4 +840,29 @@ pub async fn sync_backlog_google(
     })
     .await
     .map_err(|e| AppError::new("sync_runtime", format!("Google 待计划池同步中断：{e}")))?
+}
+
+#[tauri::command]
+pub async fn check_for_updates() -> Result<crate::updater::UpdateCheckResult, AppError> {
+    tauri::async_runtime::spawn_blocking(crate::updater::check_for_updates)
+        .await
+        .map_err(|e| AppError::new("update_runtime", format!("检查更新任务中断：{e}")))?
+}
+
+#[tauri::command]
+pub fn open_release_page(url: String) -> Result<(), AppError> {
+    crate::updater::validate_github_release_url(&url)?;
+    crate::auth::open_system_browser(&url)
+}
+
+#[tauri::command]
+pub async fn download_and_launch_update(
+    download_url: String,
+    asset_name: String,
+) -> Result<crate::updater::UpdateDownloadResult, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::updater::download_and_launch_update(&download_url, &asset_name)
+    })
+    .await
+    .map_err(|e| AppError::new("update_runtime", format!("下载更新任务中断：{e}")))?
 }

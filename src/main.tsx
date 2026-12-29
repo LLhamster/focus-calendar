@@ -9,12 +9,33 @@ import { HistoryView } from './components/HistoryView';
 import { AnalysisView } from './components/AnalysisView';
 import { SettingsView } from './components/SettingsView';
 import { MiniTimerView } from './components/MiniTimerView';
-import { desktopService, dateInZone, duration, type DayReport, type DesktopSettings } from './services/reports';
+import { desktopService, dateInZone, duration, type DayReport, type DesktopSettings, type ThemeMode, type UpdateCheckResult } from './services/reports';
 import { backlogService } from './services/backlog';
 import { timerService, type TimerSnapshot } from './services/timer';
 import { errorMessage } from './services/tasks';
 
 type NavTab = 'today' | 'backlog' | 'history' | 'analysis' | 'settings';
+
+function resolveTheme(mode: ThemeMode): 'light' | 'dark' {
+  if (mode === 'dark' || mode === 'light') return mode;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function applyTheme(mode: ThemeMode) {
+  document.documentElement.dataset.theme = resolveTheme(mode);
+  try {
+    localStorage.setItem('fc-theme', mode);
+  } catch { /* ignore storage errors */ }
+}
+
+const initialTheme = (() => {
+  try {
+    const saved = localStorage.getItem('fc-theme');
+    if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
+  } catch { /* ignore */ }
+  return 'system' as ThemeMode;
+})();
+applyTheme(initialTheme);
 
 function NavIcon({ tab }: { tab: NavTab }) {
   const common = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.85, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
@@ -44,7 +65,40 @@ function App() {
   const [backlogCount, setBacklogCount] = useState(0);
   const [exitSnapshot, setExitSnapshot] = useState<TimerSnapshot | null>(null);
   const [exitBusy, setExitBusy] = useState(false);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(initialTheme);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const changed = useCallback(() => setRefresh(value => value + 1), []);
+
+  const effectiveTheme = resolveTheme(themeMode);
+
+  useEffect(() => {
+    applyTheme(themeMode);
+    if (themeMode !== 'system') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => applyTheme('system');
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [themeMode]);
+
+  useEffect(() => {
+    if (settings?.theme && settings.theme !== themeMode) {
+      setThemeMode(settings.theme);
+    }
+  }, [settings?.theme]);
+
+  const toggleTheme = useCallback(async () => {
+    const next: ThemeMode = resolveTheme(themeMode) === 'dark' ? 'light' : 'dark';
+    setThemeMode(next);
+    applyTheme(next);
+    if (isTauri() && settings) {
+      try {
+        const saved = await desktopService.saveSettings({ ...settings, theme: next });
+        setSettings(saved);
+      } catch (failure) {
+        setError(errorMessage(failure));
+      }
+    }
+  }, [themeMode, settings]);
 
   const toggleMiniMode = useCallback(async (enabled: boolean) => {
     setMiniMode(enabled);
@@ -81,15 +135,35 @@ function App() {
     }
   }
 
+  const refreshBacklogCount = useCallback(() => {
+    if (!isTauri()) return;
+    void backlogService
+      .list(false)
+      .then(items => setBacklogCount(items.length))
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     void loadSettings();
+    refreshBacklogCount();
     if (isTauri()) {
-      void backlogService
-        .list(false)
-        .then(items => setBacklogCount(items.length))
-        .catch(() => {});
+      void desktopService.checkForUpdates().then(res => {
+        if (res.has_update) setUpdateInfo(res);
+      }).catch(() => {});
     }
-  }, []);
+    const onFocus = () => refreshBacklogCount();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshBacklogCount();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [refreshBacklogCount]);
 
   useEffect(() => {
     if (!settings || miniMode) return;
@@ -211,11 +285,35 @@ function App() {
               {key === 'backlog' && backlogCount > 0 && (
                 <span className="nav-badge">{backlogCount}</span>
               )}
+              {key === 'settings' && updateInfo?.has_update && (
+                <span className="update-dot" title={`发现新版本 v${updateInfo.latest_version}`} aria-label={`发现新版本 v${updateInfo.latest_version}`} />
+              )}
             </button>
           ))}
         </nav>
 
         <div className="sidebar-footer">
+          <button
+            type="button"
+            className="nav-item sidebar-mini-btn"
+            onClick={() => void toggleTheme()}
+            title={effectiveTheme === 'dark' ? '切换到浅色模式' : '切换到黑夜模式'}
+          >
+            {effectiveTheme === 'dark' ? (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="4.5" />
+                <line x1="12" y1="2" x2="12" y2="5" /><line x1="12" y1="19" x2="12" y2="22" />
+                <line x1="4.22" y1="4.22" x2="6.34" y2="6.34" /><line x1="17.66" y1="17.66" x2="19.78" y2="19.78" />
+                <line x1="2" y1="12" x2="5" y2="12" /><line x1="19" y1="12" x2="22" y2="12" />
+                <line x1="4.22" y1="19.78" x2="6.34" y2="17.66" /><line x1="17.66" y1="6.34" x2="19.78" y2="4.22" />
+              </svg>
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            )}
+            <span>{effectiveTheme === 'dark' ? '浅色模式' : '黑夜模式'}</span>
+          </button>
           <button
             type="button"
             className="nav-item sidebar-mini-btn"
@@ -238,7 +336,7 @@ function App() {
             </svg>
             <span>退出应用</span>
           </button>
-          <div className="sidebar-version">v0.5.0 · Local First</div>
+          <div className="sidebar-version">v0.5.3 · Local First</div>
         </div>
       </aside>
 
@@ -297,8 +395,11 @@ function App() {
           (settings ? (
             <SettingsView
               settings={settings}
+              initialUpdate={updateInfo}
+              onUpdateChecked={setUpdateInfo}
               onSaved={value => {
                 setSettings(value);
+                if (value.theme) setThemeMode(value.theme);
                 changed();
               }}
             />

@@ -1,8 +1,29 @@
 import { invoke } from '@tauri-apps/api/core';
 
+export type ThemeMode = 'light' | 'dark' | 'system';
 export interface DesktopSettings {
   time_zone: string; focus_ms: number; short_break_ms: number; long_break_ms: number;
   notifications_enabled: boolean; close_to_tray: boolean;
+  theme?: ThemeMode;
+}
+export interface UpdateCheckResult {
+  current_version: string;
+  latest_version: string;
+  has_update: boolean;
+  release_name: string;
+  release_notes: string;
+  release_url: string;
+  published_at: string | null;
+  download_url: string | null;
+  asset_name: string | null;
+  asset_size: number | null;
+  checked_at: string;
+}
+export interface UpdateDownloadResult {
+  file_path: string;
+  asset_name: string;
+  bytes_written: number;
+  launched: boolean;
 }
 export interface HistorySegment {
   segment_id: string; ordinal: number; started_at: number; ended_at: number; active_ms: number;
@@ -259,6 +280,10 @@ export const desktopService = {
   notificationError: () => invoke<string>('notification_error'),
   quit: () => invoke<void>('request_quit'),
   setMiniMode: (enabled: boolean) => invoke<void>('set_mini_mode', { enabled }),
+  checkForUpdates: () => invoke<UpdateCheckResult>('check_for_updates'),
+  openReleasePage: (url: string) => invoke<void>('open_release_page', { url }),
+  downloadAndLaunchUpdate: (downloadUrl: string, assetName: string) =>
+    invoke<UpdateDownloadResult>('download_and_launch_update', { downloadUrl, assetName }),
 };
 
 export function dateInZone(zone: string): string {

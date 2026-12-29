@@ -30,6 +30,12 @@ pub(super) struct NewEvent<'a> {
     pub payload: &'a str,
 }
 
+pub use backlog_store::BacklogSyncStore;
+
+pub struct BacklogRepository {
+    connection: Connection,
+}
+
 pub struct TaskRepository {
     connection: Connection,
     db_path: std::path::PathBuf,
@@ -37,6 +43,131 @@ pub struct TaskRepository {
     clock_origin: std::time::Instant,
     timer_error: Option<String>,
     _process_lock: std::fs::File,
+}
+
+fn open_and_migrate_connection(path: &Path) -> Result<Connection, AppError> {
+    let existed = path.exists();
+    let mut connection = Connection::open(path)?;
+    connection.busy_timeout(Duration::from_secs(5))?;
+    connection.pragma_update(None, "foreign_keys", "ON")?;
+    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version > CURRENT_SCHEMA_VERSION {
+        return Err(AppError::new(
+            "schema_version",
+            "数据库由更新版本创建，请升级应用；原数据未修改",
+        ));
+    }
+    if version == 0 {
+        if existed {
+            let backup = path.with_file_name(format!("focus-before-v1-{}.sqlite3", Uuid::new_v4()));
+            connection.backup("main", backup, rusqlite::backup::NO_PROGRESS)?;
+        }
+        TaskRepository::migrate(&mut connection, INITIAL_SCHEMA)?;
+    }
+    if version < 2 {
+        if version == 1 {
+            let backup = path.with_file_name(format!("focus-before-v2-{}.sqlite3", Uuid::new_v4()));
+            connection.backup("main", backup, rusqlite::backup::NO_PROGRESS)?;
+        }
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute_batch(include_str!("../migrations/002_timer.sql"))?;
+        transaction.execute(
+            "INSERT INTO schema_migrations(version,applied_at) VALUES(2,?1)",
+            [chrono::Utc::now().timestamp_millis()],
+        )?;
+        transaction.pragma_update(None, "user_version", 2)?;
+        transaction.commit()?;
+    }
+    if version < 3 {
+        if version == 2 {
+            let backup = path.with_file_name(format!("focus-before-v3-{}.sqlite3", Uuid::new_v4()));
+            connection.backup("main", backup, rusqlite::backup::NO_PROGRESS)?;
+        }
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute_batch(include_str!("../migrations/003_notes.sql"))?;
+        transaction.execute(
+            "INSERT INTO schema_migrations(version,applied_at) VALUES(3,?1)",
+            [chrono::Utc::now().timestamp_millis()],
+        )?;
+        transaction.pragma_update(None, "user_version", 3)?;
+        transaction.commit()?;
+    }
+    if version < 4 {
+        if version == 3 {
+            let backup = path.with_file_name(format!("focus-before-v4-{}.sqlite3", Uuid::new_v4()));
+            connection.backup("main", backup, rusqlite::backup::NO_PROGRESS)?;
+        }
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute_batch(include_str!("../migrations/004_google_sync.sql"))?;
+        transaction.execute(
+            "INSERT INTO schema_migrations(version,applied_at) VALUES(4,?1)",
+            [chrono::Utc::now().timestamp_millis()],
+        )?;
+        transaction.pragma_update(None, "user_version", 4)?;
+        transaction.commit()?;
+    }
+    if version < 5 {
+        if version == 4 {
+            let backup = path.with_file_name(format!("focus-before-v5-{}.sqlite3", Uuid::new_v4()));
+            connection.backup("main", backup, rusqlite::backup::NO_PROGRESS)?;
+        }
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute_batch(include_str!("../migrations/005_cross_device_sync.sql"))?;
+        transaction.execute(
+            "INSERT INTO schema_migrations(version,applied_at) VALUES(5,?1)",
+            [chrono::Utc::now().timestamp_millis()],
+        )?;
+        transaction.pragma_update(None, "user_version", 5)?;
+        transaction.commit()?;
+    }
+    if version < 6 {
+        if version == 5 {
+            let backup = path.with_file_name(format!("focus-before-v6-{}.sqlite3", Uuid::new_v4()));
+            connection.backup("main", backup, rusqlite::backup::NO_PROGRESS)?;
+        }
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute_batch(include_str!("../migrations/006_analysis.sql"))?;
+        transaction.execute(
+            "INSERT INTO schema_migrations(version,applied_at) VALUES(6,?1)",
+            [chrono::Utc::now().timestamp_millis()],
+        )?;
+        transaction.pragma_update(None, "user_version", 6)?;
+        transaction.commit()?;
+    }
+    if version < 7 {
+        if version == 6 {
+            let backup = path.with_file_name(format!("focus-before-v7-{}.sqlite3", Uuid::new_v4()));
+            connection.backup("main", backup, rusqlite::backup::NO_PROGRESS)?;
+        }
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute_batch(include_str!("../migrations/007_backlog.sql"))?;
+        transaction.execute(
+            "INSERT INTO schema_migrations(version,applied_at) VALUES(7,?1)",
+            [chrono::Utc::now().timestamp_millis()],
+        )?;
+        transaction.pragma_update(None, "user_version", 7)?;
+        transaction.commit()?;
+    }
+    let journal_mode: String =
+        connection.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+    if !journal_mode.eq_ignore_ascii_case("wal") {
+        connection.pragma_update(None, "journal_mode", "WAL")?;
+    }
+    connection.pragma_update(None, "synchronous", "FULL")?;
+    Ok(connection)
+}
+
+impl BacklogRepository {
+    pub fn open(path: &Path) -> Result<Self, AppError> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| AppError::new("storage", e.to_string()))?;
+            }
+        }
+        let connection = open_and_migrate_connection(path)?;
+        Ok(Self { connection })
+    }
 }
 
 impl TaskRepository {
@@ -54,123 +185,7 @@ impl TaskRepository {
                 "此数据目录已由另一实例使用，请切换到已打开的窗口",
             )
         })?;
-        let existed = path.exists();
-        let mut connection = Connection::open(path)?;
-        connection.busy_timeout(Duration::from_secs(5))?;
-        connection.pragma_update(None, "foreign_keys", "ON")?;
-        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version > CURRENT_SCHEMA_VERSION {
-            return Err(AppError::new(
-                "schema_version",
-                "数据库由更新版本创建，请升级应用；原数据未修改",
-            ));
-        }
-        if version == 0 {
-            if existed {
-                let backup =
-                    path.with_file_name(format!("focus-before-v1-{}.sqlite3", Uuid::new_v4()));
-                connection.backup("main", backup, rusqlite::backup::NO_PROGRESS)?;
-            }
-            Self::migrate(&mut connection, INITIAL_SCHEMA)?;
-        }
-        if version < 2 {
-            if version == 1 {
-                let backup =
-                    path.with_file_name(format!("focus-before-v2-{}.sqlite3", Uuid::new_v4()));
-                connection.backup("main", backup, rusqlite::backup::NO_PROGRESS)?;
-            }
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            transaction.execute_batch(include_str!("../migrations/002_timer.sql"))?;
-            transaction.execute(
-                "INSERT INTO schema_migrations(version,applied_at) VALUES(2,?1)",
-                [chrono::Utc::now().timestamp_millis()],
-            )?;
-            transaction.pragma_update(None, "user_version", 2)?;
-            transaction.commit()?;
-        }
-        if version < 3 {
-            if version == 2 {
-                let backup =
-                    path.with_file_name(format!("focus-before-v3-{}.sqlite3", Uuid::new_v4()));
-                connection.backup("main", backup, rusqlite::backup::NO_PROGRESS)?;
-            }
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            transaction.execute_batch(include_str!("../migrations/003_notes.sql"))?;
-            transaction.execute(
-                "INSERT INTO schema_migrations(version,applied_at) VALUES(3,?1)",
-                [chrono::Utc::now().timestamp_millis()],
-            )?;
-            transaction.pragma_update(None, "user_version", 3)?;
-            transaction.commit()?;
-        }
-        if version < 4 {
-            if version == 3 {
-                let backup =
-                    path.with_file_name(format!("focus-before-v4-{}.sqlite3", Uuid::new_v4()));
-                connection.backup("main", backup, rusqlite::backup::NO_PROGRESS)?;
-            }
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            transaction.execute_batch(include_str!("../migrations/004_google_sync.sql"))?;
-            transaction.execute(
-                "INSERT INTO schema_migrations(version,applied_at) VALUES(4,?1)",
-                [chrono::Utc::now().timestamp_millis()],
-            )?;
-            transaction.pragma_update(None, "user_version", 4)?;
-            transaction.commit()?;
-        }
-        if version < 5 {
-            if version == 4 {
-                let backup =
-                    path.with_file_name(format!("focus-before-v5-{}.sqlite3", Uuid::new_v4()));
-                connection.backup("main", backup, rusqlite::backup::NO_PROGRESS)?;
-            }
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            transaction.execute_batch(include_str!("../migrations/005_cross_device_sync.sql"))?;
-            transaction.execute(
-                "INSERT INTO schema_migrations(version,applied_at) VALUES(5,?1)",
-                [chrono::Utc::now().timestamp_millis()],
-            )?;
-            transaction.pragma_update(None, "user_version", 5)?;
-            transaction.commit()?;
-        }
-        if version < 6 {
-            if version == 5 {
-                let backup =
-                    path.with_file_name(format!("focus-before-v6-{}.sqlite3", Uuid::new_v4()));
-                connection.backup("main", backup, rusqlite::backup::NO_PROGRESS)?;
-            }
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            transaction.execute_batch(include_str!("../migrations/006_analysis.sql"))?;
-            transaction.execute(
-                "INSERT INTO schema_migrations(version,applied_at) VALUES(6,?1)",
-                [chrono::Utc::now().timestamp_millis()],
-            )?;
-            transaction.pragma_update(None, "user_version", 6)?;
-            transaction.commit()?;
-        }
-        if version < 7 {
-            if version == 6 {
-                let backup =
-                    path.with_file_name(format!("focus-before-v7-{}.sqlite3", Uuid::new_v4()));
-                connection.backup("main", backup, rusqlite::backup::NO_PROGRESS)?;
-            }
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            transaction.execute_batch(include_str!("../migrations/007_backlog.sql"))?;
-            transaction.execute(
-                "INSERT INTO schema_migrations(version,applied_at) VALUES(7,?1)",
-                [chrono::Utc::now().timestamp_millis()],
-            )?;
-            transaction.pragma_update(None, "user_version", 7)?;
-            transaction.commit()?;
-        }
-        connection.pragma_update(None, "journal_mode", "WAL")?;
-        connection.pragma_update(None, "synchronous", "FULL")?;
+        let connection = open_and_migrate_connection(path)?;
         let mut repository = Self {
             connection,
             db_path: path.to_path_buf(),
