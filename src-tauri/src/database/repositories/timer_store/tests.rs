@@ -5,6 +5,7 @@ fn create_task(repository: &mut TaskRepository) -> Task {
         .create(TaskInput {
             title: "timer test".into(),
             target_ms: 120000,
+            description: String::new(),
             expected_outcome: "result".into(),
             time_zone: "UTC".into(),
             planned_start_utc: None,
@@ -285,6 +286,7 @@ fn sqlite_full_rolls_back_start_without_false_success() {
     let mut input = TaskInput {
         title: task.title.clone(),
         target_ms: task.target_ms,
+        description: String::new(),
         expected_outcome: "x".repeat(4000),
         time_zone: "UTC".into(),
         planned_start_utc: None,

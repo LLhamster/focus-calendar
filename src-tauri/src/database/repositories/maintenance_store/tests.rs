@@ -13,6 +13,7 @@ fn backup_verify_restore_preserves_safety_copy_and_rejects_corrupt_files() {
         .create(TaskInput {
             title: "备份前任务".into(),
             target_ms: 1_500_000,
+            description: String::new(),
             expected_outcome: "原始成果".into(),
             time_zone: "Asia/Shanghai".into(),
             planned_start_utc: None,
@@ -34,6 +35,7 @@ fn backup_verify_restore_preserves_safety_copy_and_rejects_corrupt_files() {
     repo.create(TaskInput {
         title: "备份后新增任务".into(),
         target_ms: 600_000,
+        description: String::new(),
         expected_outcome: "".into(),
         time_zone: "Asia/Shanghai".into(),
         planned_start_utc: None,

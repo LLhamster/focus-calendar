@@ -30,6 +30,7 @@ export interface HistorySegment {
   valid: boolean; recovery_reason: string | null;
 }
 export interface HistorySession {
+  description: string; expected_outcome: string;
   session_id: string; task_id: string; title: string; state: string; end_reason: string | null;
   started_at: number; ended_at: number | null; target_ms: number; confirmed_active_ms: number;
   day_active_ms: number; segments: HistorySegment[];
@@ -38,6 +39,11 @@ export interface DayReport {
   date: string; time_zone: string; start_ms: number; end_ms: number; total_active_ms: number;
   task_totals: Record<string, number>; cumulative_task_totals: Record<string, number>; sessions: HistorySession[];
 }
+export function completedRounds(report: DayReport): number {
+  return report.sessions.filter(session => session.end_reason === 'completed' && session.ended_at !== null &&
+    session.ended_at >= report.start_ms && session.ended_at < report.end_ms).length;
+}
+
 export interface HistoryEvent {
   event_id: string; event_type: string; task_id: string | null; session_id: string | null;
   occurred_at: string; recorded_at: string; origin: string; actor: string;

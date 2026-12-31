@@ -7,7 +7,8 @@ import {
   type DetectedCloudFolder,
 } from '../services/backlog';
 import { desktopService, type GoogleAccount } from '../services/reports';
-import { errorMessage } from '../services/tasks';
+import { Icon, More } from './Controls';
+import { errorMessage, type Task } from '../services/tasks';
 
 function formatCreatedAt(ms: number): string {
   try {
@@ -29,12 +30,14 @@ export function BacklogView({
   onGoToday,
 }: {
   timeZone: string;
-  onPromoted: () => void;
+  onPromoted: (task: Task) => void;
   onCountChange: (openCount: number) => void;
   onGoToday: () => void;
 }) {
   const [items, setItems] = useState<BacklogItem[]>([]);
-  const [includeClosed, setIncludeClosed] = useState(false);
+  const [filter, setFilter] = useState<BacklogItem['status']>('open');
+  const [noteOpen, setNoteOpen] = useState(false);
+  const includeClosed = filter !== 'open';
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
@@ -137,6 +140,7 @@ export function BacklogView({
       await backlogService.create(title, note);
       setTitle('');
       setNote('');
+      setNoteOpen(false);
       await autoSyncFolderIfConfigured();
       await loadAll();
       setNotice('已随手记入待计划池，空闲时再安排专注。');
@@ -159,12 +163,12 @@ export function BacklogView({
     setError('');
     setNotice('');
     try {
-      await backlogService.promote(item, targetMs, timeZone);
+      const { task } = await backlogService.promote(item, targetMs, timeZone);
       setPromotingId(null);
       setPromoteMinutes('25');
       await autoSyncFolderIfConfigured();
       await loadAll();
-      onPromoted();
+      onPromoted(task);
       setNotice(`已加入今日专注（目标 ${mins} 分钟）。`);
     } catch (failure) {
       setError(errorMessage(failure));
@@ -273,28 +277,16 @@ export function BacklogView({
     }
   }
 
+  const visible = items.filter(item => item.status === filter);
   const openCount = items.filter(i => i.status === 'open').length;
 
   return (
     <section className="backlog-view" aria-label="任务待计划池">
-      <div className="page-header-bar">
-        <div className="page-header-title">
-          <h1>待计划池</h1>
-          <div className="page-header-meta">
-            工作中遇到不懂的知识点先随手记下，空闲时再设定目标时长加入今日专注
-          </div>
-        </div>
-        <div className="metric-pills">
-          <span className="metric-pill accent">
-            <span className="metric-pill-dot" aria-hidden="true" />
-            待学习 {openCount} 条
-          </span>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => setSyncPanelOpen(open => !open)}
-          >
-            {syncPanelOpen ? '收起同步设置' : '多端同步设置'}
+      <div className="row-between">
+        <h1>待计划池</h1>
+        <div className="utilities">
+          <button className="plain" onClick={() => setSyncPanelOpen(!syncPanelOpen)}>
+            <Icon name="sync" />{syncPanelOpen ? '收起同步设置' : '同步设置'}
           </button>
           {syncSettings?.sync_dir && (
             <button
@@ -319,15 +311,15 @@ export function BacklogView({
               maxLength={200}
               value={title}
               onChange={e => setTitle(e.target.value)}
-              placeholder="随手记下一个知识点或待办（例如：弄懂 Rust Pin/Unpin、排查 SQLite WAL）…"
+              placeholder="记下一个想法或待办"
               aria-label="待计划知识点"
             />
-            <button type="submit" className="hero-btn-primary" disabled={busy || !title.trim()}>
-              {busy ? '记录中…' : '随手记'}
+            <button type="button" className="plain" aria-label="添加备注" title="添加备注" aria-expanded={noteOpen} onClick={() => setNoteOpen(!noteOpen)}><Icon name="note" /></button>
+            <button type="submit" className="ink-button" disabled={busy || !title.trim()}>
+              {busy ? '记录中…' : '记录'}
             </button>
           </div>
-          <input
-            type="text"
+          <textarea hidden={!noteOpen}
             className="backlog-note-input"
             maxLength={4000}
             value={note}
@@ -437,40 +429,23 @@ export function BacklogView({
 
       {/* Backlog Items List */}
       <div className="tasks-section" aria-busy={loading}>
-        <div className="tasks-toolbar">
-          <div className="tasks-toolbar-left">
-            <h2>待学习清单</h2>
-            <span className="count-chip">{items.length}</span>
-          </div>
-          <div className="tasks-toolbar-right">
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={includeClosed}
-                onChange={e => setIncludeClosed(e.target.checked)}
-              />
-              显示已转入与已掌握
-            </label>
-            <button
-              type="button"
-              className="secondary"
-              disabled={loading || busy}
-              onClick={() => void loadAll()}
-            >
-              刷新
-            </button>
-          </div>
+        <div className="pool-tabs">
+          {([['open', '待计划'], ['promoted', '已转入'], ['archived', '已掌握']] as const).map(([status, name]) =>
+            <button className="plain" key={status} aria-pressed={filter === status}
+              onClick={() => { setFilter(status); setPromotingId(null); }}>
+              {name}{status === 'open' && <small>{openCount}</small>}
+            </button>)}
+          <button className="plain" disabled={loading || busy} onClick={() => void loadAll()}>刷新</button>
         </div>
-
         {loading ? (
           <p className="empty-state">正在读取待计划池…</p>
-        ) : items.length === 0 ? (
+        ) : visible.length === 0 ? (
           <p className="empty-state">
-            待计划池为空。工作时遇到不理解的知识点，直接在上方输入框随手记一笔吧。
+            {filter === 'open' ? '还没有待办，先在上方记一笔。' : '暂无记录。'}
           </p>
         ) : (
           <ul className="task-cards">
-            {items.map(item => {
+            {visible.map(item => {
               const isOpen = item.status === 'open';
               const isPromoting = promotingId === item.item_id;
               const isEditing = editing?.item_id === item.item_id;
@@ -479,27 +454,6 @@ export function BacklogView({
                   key={item.item_id}
                   className={`task-card backlog-item-row ${!isOpen ? 'is-completed' : ''}`}
                 >
-                  <button
-                    type="button"
-                    className={`task-check-btn ${!isOpen ? 'is-checked' : ''}`}
-                    disabled={busy || item.status === 'promoted'}
-                    onClick={() => void handleToggleArchive(item)}
-                    title={
-                      item.status === 'promoted'
-                        ? '已加入今日专注'
-                        : isOpen
-                          ? '标记为已掌握/归档'
-                          : '放回待计划池'
-                    }
-                    aria-label={isOpen ? `标记已掌握 ${item.title}` : `放回待计划池 ${item.title}`}
-                  >
-                    {!isOpen && (
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                    )}
-                  </button>
-
                   <div className="task-card-body">
                     {isEditing ? (
                       <form onSubmit={handleSaveEdit} className="inline-task-form">
@@ -536,25 +490,23 @@ export function BacklogView({
                       </form>
                     ) : (
                       <>
-                        <div className="task-card-top">
-                          <h3 className="task-card-title">{item.title}</h3>
-                          <div className="task-badges">
-                            <span className={`task-state ${!isOpen ? 'completed' : ''}`}>
-                              {item.status === 'open'
-                                ? '待计划'
-                                : item.status === 'promoted'
-                                  ? '已加入今日'
-                                  : '已掌握'}
-                            </span>
-                          </div>
+                        <div className="pool-row">
+                          <details>
+                            <summary>{item.title}</summary>
+                            <p className="task-outcome">{item.note}</p>
+                            <small>记录于 {formatCreatedAt(item.created_at_utc)}</small>
+                          </details>
+                          {isOpen && !isPromoting && <button className="plain accent" disabled={busy} onClick={() => {
+                            setPromotingId(item.item_id); setPromoteMinutes('25'); setError('');
+                          }}><Icon name="plus" size={16}/>加入今日</button>}
+                          <More label={`管理 ${item.title}`}>
+                            {item.status !== 'promoted' && <button disabled={busy} onClick={() => void handleToggleArchive(item)}>{isOpen ? '已掌握' : '放回池中'}</button>}
+                            {isOpen && <button disabled={busy} onClick={() => {
+                              setEditing(item); setEditTitle(item.title); setEditNote(item.note); setPromotingId(null);
+                            }}>编辑</button>}
+                            <button disabled={busy} onClick={() => void handleDelete(item)}>移除</button>
+                          </More>
                         </div>
-
-                        {item.note && <p className="task-outcome">{item.note}</p>}
-
-                        <div className="task-meta-row">
-                          <span>记录于 {formatCreatedAt(item.created_at_utc)}</span>
-                        </div>
-
                         {isPromoting && (
                           <div className="promote-inline-box">
                             <label className="promote-duration-label">
@@ -590,54 +542,6 @@ export function BacklogView({
                           </div>
                         )}
 
-                        <div className="task-actions">
-                          {isOpen && !isPromoting && (
-                            <button
-                              type="button"
-                              className="accent-text-button"
-                              disabled={busy}
-                              onClick={() => {
-                                setPromotingId(item.item_id);
-                                setPromoteMinutes('25');
-                                setError('');
-                              }}
-                            >
-                              加入今日专注
-                            </button>
-                          )}
-                          {item.status !== 'promoted' && (
-                            <button
-                              type="button"
-                              className="text-button"
-                              disabled={busy}
-                              onClick={() => void handleToggleArchive(item)}
-                            >
-                              {isOpen ? '已掌握' : '放回池中'}
-                            </button>
-                          )}
-                          {isOpen && (
-                            <button
-                              type="button"
-                              className="text-button"
-                              disabled={busy}
-                              onClick={() => {
-                                setEditing(item);
-                                setEditTitle(item.title);
-                                setEditNote(item.note);
-                              }}
-                            >
-                              编辑
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="text-button"
-                            disabled={busy}
-                            onClick={() => void handleDelete(item)}
-                          >
-                            移除
-                          </button>
-                        </div>
                       </>
                     )}
                   </div>

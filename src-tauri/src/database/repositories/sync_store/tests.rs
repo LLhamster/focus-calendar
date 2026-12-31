@@ -191,6 +191,7 @@ fn calendars_paginated_pull_410_rebuild_and_recurring_instances() {
             TaskInput {
                 title: "试图改重复实例".into(),
                 target_ms: 1_500_000,
+                description: String::new(),
                 expected_outcome: "".into(),
                 time_zone: "Asia/Shanghai".into(),
                 planned_start_utc: rec_task.planned_start_utc.clone(),
@@ -254,6 +255,7 @@ fn write_whitelist_409_idempotency_412_three_way_merge_conflicts_and_backoff() {
             TaskInput {
                 title: "非法日历".into(),
                 target_ms: 1_500_000,
+                description: String::new(),
                 expected_outcome: "".into(),
                 time_zone: "UTC".into(),
                 planned_start_utc: Some("2026-12-24T08:00:00Z".into()),
@@ -275,6 +277,7 @@ fn write_whitelist_409_idempotency_412_three_way_merge_conflicts_and_backoff() {
             TaskInput {
                 title: "原始标题".into(),
                 target_ms: 1_500_000,
+                description: String::new(),
                 expected_outcome: "原始描述".into(),
                 time_zone: "UTC".into(),
                 planned_start_utc: Some("2026-12-24T08:00:00Z".into()),
@@ -390,6 +393,7 @@ fn write_whitelist_409_idempotency_412_three_way_merge_conflicts_and_backoff() {
             TaskInput {
                 title: "本地改了标题".into(),
                 target_ms: 1_500_000,
+                description: String::new(),
                 expected_outcome: "原始描述".into(),
                 time_zone: "UTC".into(),
                 planned_start_utc: Some("2026-12-24T08:00:00Z".into()),
@@ -421,6 +425,7 @@ fn write_whitelist_409_idempotency_412_three_way_merge_conflicts_and_backoff() {
         TaskInput {
             title: "本地冲突标题".into(),
             target_ms: 1_500_000,
+            description: String::new(),
             expected_outcome: "远端改了描述".into(),
             time_zone: "UTC".into(),
             planned_start_utc: Some("2026-12-24T08:00:00Z".into()),

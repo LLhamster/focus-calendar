@@ -104,6 +104,8 @@ pub struct HistorySegment {
 
 #[derive(Serialize)]
 pub struct HistorySession {
+    pub description: String,
+    pub expected_outcome: String,
     pub session_id: String,
     pub task_id: String,
     pub title: String,

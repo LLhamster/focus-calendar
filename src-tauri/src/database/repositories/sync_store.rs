@@ -464,6 +464,7 @@ impl TaskRepository {
                 account_id,
             ],
         )?;
+        Self::save_description(&tx, &task_id, &input.description)?;
         let task = Self::find(&tx, &task_id)?;
         let fields = PlanFields::from_task(&task);
         let base_json = serde_json::to_string(&fields)
@@ -563,6 +564,7 @@ impl TaskRepository {
                 task_id,
             ],
         )?;
+        Self::save_description(&tx, task_id, &input.description)?;
         let after = Self::find(&tx, task_id)?;
         let entity_key = format!("task:{task_id}");
         let outbox_payload = serde_json::to_string(&OutboxPlanPayload {

@@ -48,13 +48,15 @@ impl TaskRepository {
             let (id, total) = row?;
             report.cumulative_task_totals.insert(id, total);
         }
-        let mut statement=self.connection.prepare("SELECT session_id,task_id,title_snapshot,state,end_reason,started_at,ended_at,focus_target_ms,confirmed_active_ms,last_checkpoint_at FROM focus_sessions ORDER BY started_at DESC")?;
+        let mut statement=self.connection.prepare("SELECT session_id,task_id,title_snapshot,state,end_reason,started_at,ended_at,focus_target_ms,confirmed_active_ms,last_checkpoint_at,expected_outcome_snapshot,COALESCE((SELECT value FROM settings WHERE key='session_description:'||focus_sessions.session_id),'') FROM focus_sessions ORDER BY started_at DESC")?;
         let rows = statement.query_map([], |r| {
             Ok((
                 HistorySession {
                     session_id: r.get(0)?,
                     task_id: r.get(1)?,
                     title: r.get(2)?,
+                    expected_outcome: r.get(10)?,
+                    description: r.get(11)?,
                     state: r.get(3)?,
                     end_reason: r.get(4)?,
                     started_at: r.get(5)?,

@@ -153,6 +153,7 @@ fn oauth_exchange_refresh_invalid_grant_and_account_isolation() {
         .create(TaskInput {
             title: "纯本地任务".into(),
             target_ms: 1_500_000,
+            description: String::new(),
             expected_outcome: "".into(),
             time_zone: "UTC".into(),
             planned_start_utc: None,

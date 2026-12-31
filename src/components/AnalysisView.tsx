@@ -96,7 +96,7 @@ export function AnalysisView({ timeZone, defaultDate }: { timeZone: string; defa
   }
 
   return <section className="history-view" aria-labelledby="analysis-title">
-    <h1 id="analysis-title">执行分析（0.4）</h1>
+    <h1 id="analysis-title">执行分析</h1>
     <p>程序统计由本机 Rust 确定性计算，模型仅作为可选只读复盘助手；模型关闭或不可用时不影响本地记录与导出。</p>
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status" className="notice">{notice}</p>}

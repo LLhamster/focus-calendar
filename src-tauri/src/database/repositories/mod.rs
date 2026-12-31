@@ -210,9 +210,19 @@ impl TaskRepository {
         Ok(())
     }
 
+    const TASK_QUERY: &'static str = "
+        SELECT task_id,title,status,target_ms,expected_outcome,time_zone,planned_start_utc,
+               planned_end_utc,all_day_start_date,all_day_end_date,local_revision,deleted_at,
+               source_kind,account_id,managed,
+               COALESCE((SELECT value FROM settings WHERE key='task_description:'||tasks.task_id),'')
+        FROM tasks";
+
     pub fn list(&self) -> Result<Vec<Task>, AppError> {
-        let mut statement = self.connection.prepare(
-            "SELECT task_id,title,status,target_ms,expected_outcome,time_zone,planned_start_utc,planned_end_utc,all_day_start_date,all_day_end_date,local_revision,deleted_at,source_kind,account_id,managed FROM tasks WHERE deleted_at IS NULL AND (account_id IS NULL OR account_id IN (SELECT account_id FROM accounts WHERE status!='signed_out')) ORDER BY rowid DESC")?;
+        let mut statement = self.connection.prepare(&format!(
+            "{} WHERE deleted_at IS NULL AND (account_id IS NULL OR account_id IN
+                (SELECT account_id FROM accounts WHERE status!='signed_out')) ORDER BY rowid DESC",
+            Self::TASK_QUERY
+        ))?;
         let rows = statement.query_map([], Self::read_task)?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
@@ -223,6 +233,7 @@ impl TaskRepository {
             title: row.get(1)?,
             status: row.get(2)?,
             target_ms: row.get(3)?,
+            description: row.get(15)?,
             expected_outcome: row.get(4)?,
             time_zone: row.get(5)?,
             planned_start_utc: row.get(6)?,
@@ -237,9 +248,20 @@ impl TaskRepository {
         })
     }
 
+    fn lookup_task(connection: &Connection, id: &str) -> rusqlite::Result<Option<Task>> {
+        connection
+            .query_row(
+                &format!("{} WHERE task_id=?1", Self::TASK_QUERY),
+                [id],
+                Self::read_task,
+            )
+            .optional()
+    }
+
     fn find(connection: &Connection, id: &str) -> Result<Task, AppError> {
-        connection.query_row("SELECT task_id,title,status,target_ms,expected_outcome,time_zone,planned_start_utc,planned_end_utc,all_day_start_date,all_day_end_date,local_revision,deleted_at,source_kind,account_id,managed FROM tasks WHERE task_id=?1 AND deleted_at IS NULL",
-            [id], Self::read_task).optional()?.ok_or_else(|| AppError::new("not_found", "任务不存在或已删除"))
+        Self::lookup_task(connection, id)?
+            .filter(|task| task.deleted_at.is_none())
+            .ok_or_else(|| AppError::new("not_found", "任务不存在或已删除"))
     }
 
     pub(super) fn ensure_device_id(connection: &Connection) -> Result<String, AppError> {
@@ -285,6 +307,19 @@ impl TaskRepository {
         Ok(())
     }
 
+    fn save_description(connection: &Connection, id: &str, text: &str) -> Result<(), AppError> {
+        let key = format!("task_description:{id}");
+        if text.is_empty() {
+            connection.execute("DELETE FROM settings WHERE key=?1", [key])?;
+        } else {
+            connection.execute(
+                "INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                params![key, text],
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn create(&mut self, input: TaskInput) -> Result<Task, AppError> {
         let input = input.validate()?;
         let id = Uuid::new_v4().to_string();
@@ -293,6 +328,7 @@ impl TaskRepository {
         let transaction = self.connection.transaction()?;
         transaction.execute("INSERT INTO tasks(task_id,title,target_ms,expected_outcome,time_zone,planned_start_utc,planned_end_utc,all_day_start_date,all_day_end_date) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
             params![id,input.title,input.target_ms,input.expected_outcome,input.time_zone,input.planned_start_utc,input.planned_end_utc,input.all_day_start_date,input.all_day_end_date])?;
+        Self::save_description(&transaction, &id, &input.description)?;
         let task = Self::find(&transaction, &id)?;
         let payload = serde_json::json!({ "after": &task }).to_string();
         Self::append_event(
@@ -325,6 +361,7 @@ impl TaskRepository {
         let before = Self::check_revision(&transaction, id, revision)?;
         transaction.execute("UPDATE tasks SET title=?1,target_ms=?2,expected_outcome=?3,time_zone=?4,planned_start_utc=?5,planned_end_utc=?6,all_day_start_date=?7,all_day_end_date=?8,local_revision=local_revision+1 WHERE task_id=?9",
             params![input.title,input.target_ms,input.expected_outcome,input.time_zone,input.planned_start_utc,input.planned_end_utc,input.all_day_start_date,input.all_day_end_date,id])?;
+        Self::save_description(&transaction, id, &input.description)?;
         let task = Self::find(&transaction, id)?;
         let payload = serde_json::json!({ "before": &before, "after": &task }).to_string();
         Self::append_event(

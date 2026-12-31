@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 export interface TaskInput {
   title: string;
   target_ms: number;
+  description: string;
   expected_outcome: string;
   time_zone: string;
   planned_start_utc: string | null;

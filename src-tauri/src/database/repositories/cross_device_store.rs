@@ -12,13 +12,7 @@ impl TaskRepository {
     }
 
     pub fn find_task_including_deleted(&self, task_id: &str) -> Result<Task, AppError> {
-        self.connection
-            .query_row(
-                "SELECT task_id,title,status,target_ms,expected_outcome,time_zone,planned_start_utc,planned_end_utc,all_day_start_date,all_day_end_date,local_revision,deleted_at,source_kind,account_id,managed FROM tasks WHERE task_id=?1",
-                [task_id],
-                Self::read_task,
-            )
-            .optional()?
+        Self::lookup_task(&self.connection, task_id)?
             .ok_or_else(|| AppError::new("not_found", "任务不存在"))
     }
 

@@ -1,12 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type ReactNode, type FormEvent } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { errorMessage, taskService, type Task, type TaskInput } from '../services/tasks';
+import { Drawer, Icon, More, TaskNotes } from './Controls';
 import { TimerPanel } from './TimerPanel';
-import { duration, type DayReport, type DesktopSettings } from '../services/reports';
+import { completedRounds, duration, type DayReport, type DesktopSettings } from '../services/reports';
 import type { TimerSnapshot } from '../services/timer';
 
 export function TaskWorkspace({
-  compact = false,
+  compact = false, selected, onSelect, mini, onExpand, onGoToday, themeButton,
   report,
   settings,
   refreshKey = 0,
@@ -15,6 +16,12 @@ export function TaskWorkspace({
   onExitRequested,
 }: {
   compact?: boolean;
+  selected: string;
+  onSelect: (id: string) => void;
+  mini: boolean;
+  onExpand: () => void;
+  onGoToday: () => void;
+  themeButton: ReactNode;
   report?: DayReport | null;
   settings?: DesktopSettings | null;
   refreshKey?: number;
@@ -31,19 +38,28 @@ export function TaskWorkspace({
   const [editing, setEditing] = useState<Task | null>(null);
   const [title, setTitle] = useState('');
   const [minutes, setMinutes] = useState('25');
+  const [description, setDescription] = useState('');
+  const [filters, setFilters] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [inspectedTask, setInspectedTask] = useState<Task | null>(null);
   const [outcome, setOutcome] = useState('');
   const [deleting, setDeleting] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
 
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = window.setTimeout(() => setNotice(''), 2400);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
+
   const visibleTasks = tasks.filter(
     task =>
       showAll ||
-      !report ||
       (task.planned_start_utc && task.planned_end_utc
-        ? Date.parse(task.planned_start_utc) < report.end_ms &&
+        ? !!report && Date.parse(task.planned_start_utc) < report.end_ms &&
           Date.parse(task.planned_end_utc) > report.start_ms
         : task.all_day_start_date && task.all_day_end_date
-          ? task.all_day_start_date <= report.date && task.all_day_end_date > report.date
+          ? !!report && task.all_day_start_date <= report.date && task.all_day_end_date > report.date
           : true),
   );
 
@@ -67,23 +83,22 @@ export function TaskWorkspace({
     setEditing(null);
     setTitle('');
     setMinutes('25');
+    setDescription('');
     setOutcome('');
     setFormOpen(false);
   }
 
   function startCreate() {
-    setEditing(null);
-    setTitle('');
-    setMinutes('25');
-    setOutcome('');
+    resetForm();
     setNotice('');
-    setFormOpen(open => !open);
+    setFormOpen(true);
   }
 
   function edit(task: Task) {
     setEditing(task);
     setTitle(task.title);
     setMinutes(String(task.target_ms / 60_000));
+    setDescription(task.description ?? '');
     setOutcome(task.expected_outcome);
     setNotice('');
     setFormOpen(true);
@@ -100,6 +115,7 @@ export function TaskWorkspace({
     const input: TaskInput = {
       title,
       target_ms: targetMs,
+      description,
       expected_outcome: outcome,
       time_zone:
         editing?.time_zone ??
@@ -122,6 +138,7 @@ export function TaskWorkspace({
           ? current.map(task => (task.task_id === saved.task_id ? saved : task))
           : [saved, ...current],
       );
+      if (saved.status === 'open') onSelect(saved.task_id);
       resetForm();
       setNotice('任务已保存到本机。');
       onChanged?.();
@@ -149,6 +166,8 @@ export function TaskWorkspace({
         );
         setNotice(saved.status === 'completed' ? '已标记完成。' : '已重新打开任务。');
       }
+      if (task.task_id === selected) onSelect('');
+      if (task.task_id === detailId) setDetailId(null);
       if (editing?.task_id === task.task_id) resetForm();
       setDeleting(null);
       onChanged?.();
@@ -159,257 +178,139 @@ export function TaskWorkspace({
     }
   }
 
-  return (
-    <section
-      className={`workspace ${compact ? 'compact' : ''}`}
-      aria-label={compact ? '当前计时' : '今日任务'}
-    >
-      <TimerPanel
-        tasks={tasks}
-        compact={compact}
-        defaults={settings}
-        onEnterMini={onEnterMini}
-        onExitRequested={onExitRequested}
-      />
+  const pending = visibleTasks.filter(task => task.status === 'open');
+  const completed = visibleTasks.filter(task => task.status === 'completed');
+  const current = pending.find(task => task.task_id === selected) ?? pending[0];
+  useEffect(() => {
+    if (report && !compact && !loading && current && !selected) onSelect(current.task_id);
+  }, [current, selected, onSelect, report, compact, loading]);
+  const today = report && new Date(report.start_ms).toLocaleDateString('zh-CN', {
+    timeZone: report.time_zone, month: 'long', day: 'numeric', weekday: 'long',
+  }).replace('星期', ' · 星期');
+  const total = Math.floor((report?.total_active_ms ?? 0) / 60000);
+  const doneMs = (task: Task) => report?.cumulative_task_totals[task.task_id] ?? 0;
+  const showDetails = Boolean(current && detailId === current.task_id);
+  const readonly = (task: Task) => task.source_kind === 'google_calendar' && !task.managed;
 
-      <div hidden={compact}>
-        <div className="tasks-section" aria-busy={loading}>
-          <div className="tasks-toolbar">
-            <div className="tasks-toolbar-left">
-              <h2>任务清单</h2>
-              <span className="count-chip">{visibleTasks.length}</span>
-            </div>
-            <div className="tasks-toolbar-right">
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={showAll}
-                  onChange={event => setShowAll(event.target.checked)}
-                />
-                全部日期
-              </label>
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy || loading}
-                onClick={() => void load()}
-              >
-                刷新
-              </button>
-              <button
-                type="button"
-                className="ink-button"
-                disabled={busy || loading || !isTauri()}
-                onClick={startCreate}
-              >
-                {formOpen && !editing ? '收起新建' : '+ 新建任务'}
-              </button>
-            </div>
-          </div>
-
-          {error && (
-            <p role="alert" className="error">
-              {error}
-            </p>
-          )}
-          {notice && (
-            <p role="status" className="notice">
-              {notice}
-            </p>
-          )}
-
-          {formOpen && (
-            <form onSubmit={save} className="inline-task-form">
-              <fieldset disabled={busy || loading || !isTauri()}>
-                <div className="inline-form-grid">
-                  <label htmlFor="task-title">
-                    {editing ? '编辑任务名称' : '任务名称'}
-                    <input
-                      id="task-title"
-                      required
-                      maxLength={200}
-                      value={title}
-                      onChange={e => setTitle(e.target.value)}
-                      placeholder="例如：完成 Rust 所有权练习"
-                    />
-                  </label>
-                  <label htmlFor="task-minutes">
-                    专注目标（分钟）
-                    <input
-                      id="task-minutes"
-                      type="number"
-                      required
-                      min="0.001"
-                      max="1440"
-                      step="any"
-                      value={minutes}
-                      onChange={e => setMinutes(e.target.value)}
-                    />
-                  </label>
-                </div>
-                <label htmlFor="task-outcome">
-                  预期成果<span>选填</span>
-                  <textarea
-                    id="task-outcome"
-                    maxLength={4000}
-                    rows={2}
-                    value={outcome}
-                    onChange={e => setOutcome(e.target.value)}
-                    placeholder="结束时，希望具体完成什么？"
-                  />
-                </label>
-                <div className="form-actions">
-                  <button type="submit">
-                    {busy ? '正在保存…' : editing ? '保存修改' : '创建任务'}
-                  </button>
-                  <button type="button" className="secondary" onClick={resetForm}>
-                    取消
-                  </button>
-                </div>
-              </fieldset>
-            </form>
-          )}
-
-          {loading ? (
-            <p className="empty-state">正在读取本地任务…</p>
-          ) : visibleTasks.length === 0 && !error ? (
-            <p className="empty-state">
-              还没有任务。点击右上角「+ 新建任务」，写下今天最想推进的目标。
-            </p>
-          ) : (
-            <ul className="task-cards">
-              {visibleTasks.map(task => {
-                const isGoogle = task.source_kind === 'google_calendar';
-                const readonlyPlan = isGoogle && !task.managed;
-                const doneMs = report?.cumulative_task_totals[task.task_id] ?? 0;
-                const pct =
-                  task.target_ms > 0 ? Math.min(100, (doneMs / task.target_ms) * 100) : 0;
-                const completed = task.status === 'completed';
-                return (
-                  <li
-                    key={task.task_id}
-                    className={`task-card ${completed ? 'is-completed' : ''}`}
-                  >
-                    <button
-                      type="button"
-                      className={`task-check-btn ${completed ? 'is-checked' : ''}`}
-                      disabled={busy}
-                      onClick={() => void changeTask(task, 'status')}
-                      aria-label={completed ? `重新打开 ${task.title}` : `标记完成 ${task.title}`}
-                      title={completed ? '重新打开' : '标记完成'}
-                    >
-                      {completed && (
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                      )}
-                    </button>
-
-                    <div className="task-card-body">
-                      <div className="task-card-top">
-                        <h3 className="task-card-title">{task.title}</h3>
-                        <div className="task-badges">
-                          <span className={`task-state ${completed ? 'completed' : ''}`}>
-                            {completed ? '已完成' : '进行中'}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="task-meta-row">
-                        <span>
-                          {isGoogle
-                            ? readonlyPlan
-                              ? 'Google 日历（只读/重复实例）'
-                              : 'Google 日历'
-                            : '本地任务'}
-                        </span>
-                        <span>目标 {Number((task.target_ms / 60_000).toFixed(3))} 分钟</span>
-                        <span>
-                          累计有效 <strong>{duration(doneMs)}</strong>
-                        </span>
-                      </div>
-
-                      {task.target_ms > 0 && (
-                        <div
-                          className="custom-progress"
-                          role="progressbar"
-                          aria-label={`${task.title}累计专注达成比例`}
-                          aria-valuenow={Math.round(pct)}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                        >
-                          <div className="custom-progress-fill" style={{ width: `${pct}%` }} />
-                        </div>
-                      )}
-
-                      {task.expected_outcome && (
-                        <p className="task-outcome">{task.expected_outcome}</p>
-                      )}
-                      {readonlyPlan && (
-                        <p className="view-note">
-                          会议或重复事件实例首轮只读，禁止修改其日历计划；你仍可直接为其开始专注计时。
-                        </p>
-                      )}
-
-                      <div className="task-actions">
-                        <button
-                          type="button"
-                          className={completed ? 'text-button' : 'accent-text-button'}
-                          disabled={busy}
-                          onClick={() => void changeTask(task, 'status')}
-                        >
-                          {completed ? '重新打开' : '标记完成'}
-                        </button>
-                        <button
-                          type="button"
-                          className="text-button"
-                          disabled={busy || readonlyPlan}
-                          onClick={() => edit(task)}
-                        >
-                          编辑
-                        </button>
-                        <button
-                          type="button"
-                          className="text-button"
-                          disabled={busy || readonlyPlan}
-                          onClick={() => setDeleting(task.task_id)}
-                        >
-                          移除
-                        </button>
-                      </div>
-
-                      {deleting === task.task_id && (
-                        <div className="delete-confirm">
-                          <p>
-                            {isGoogle
-                              ? '移除此计划并同步删除 Google 日历对应事件？已有专注记录会保留。'
-                              : '移除此任务？已有执行记录会保留。'}
-                          </p>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void changeTask(task, 'delete')}
-                          >
-                            确认移除
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary"
-                            disabled={busy}
-                            onClick={() => setDeleting(null)}
-                          >
-                            取消
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
+  function row(task: Task, runningId?: string) {
+    const done = task.status === 'completed';
+    const active = runningId ? runningId === task.task_id : !done && current?.task_id === task.task_id;
+    const source = task.source_kind === 'google_calendar' ? (readonly(task) ? 'Google 日历（只读）' : 'Google 日历') : '本地任务';
+    return <li key={task.task_id}>
+      <div className={`plan-row${active ? ' selected' : ''}${done ? ' completed' : ''}`}>
+        <button className="plain complete-task" disabled={busy}
+          title={done ? '重新打开' : '标记完成'} aria-label={`${done ? '重新打开' : '标记完成'} ${task.title}`}
+          onClick={() => void changeTask(task, 'status')}>
+          <span>{done && <Icon name="check" size={16} />}</span>
+        </button>
+        <button className="plain select-plan" title={`${task.title} · ${source} · 累计有效 ${duration(doneMs(task))}`}
+          aria-pressed={active} onClick={() => {
+            if (runningId || done) { setInspectedTask(task); return; }
+            onSelect(task.task_id);
+            if (window.matchMedia('(max-width: 760px)').matches) {
+              document.querySelector('.timer-stage')?.scrollIntoView({ block: 'start' });
+            }
+            setDetailId(null);
+          }}>
+          <span>{task.source_kind === 'google_calendar' && <Icon name="cal" size={15} />}{task.title}</span>
+          <small>{runningId && active ? '本轮任务' : `${Math.floor(doneMs(task) / 60000)} / ${Number((task.target_ms / 60000).toFixed(3))} 分钟`}</small>
+        </button>
+        <More label={`管理 ${task.title}`}>
+          <small>{source}</small>
+          <button onClick={() => setInspectedTask(task)}>查看详情</button>
+          <button disabled={busy || readonly(task)} onClick={() => edit(task)}>编辑</button>
+          <button disabled={busy || readonly(task)} onClick={() => setDeleting(task.task_id)}>移除</button>
+        </More>
       </div>
-    </section>
-  );
+      {deleting === task.task_id && <div className="delete-confirm">
+        <p>{task.source_kind === 'google_calendar' ? '移除此计划并同步删除 Google 日历对应事件？' : '移除此任务？'}已有专注记录会保留。</p>
+        <button disabled={busy} onClick={() => void changeTask(task, 'delete')}>确认移除</button>
+        <button className="secondary" onClick={() => setDeleting(null)}>取消</button>
+      </div>}
+    </li>;
+  }
+
+  function editor() {
+    return <form className="plan-form" onSubmit={save}>
+      <fieldset disabled={busy}>
+        <div className="row-between">
+          <h1>{editing ? '编辑任务' : '新建任务'}</h1>
+          <button type="button" className="plain" aria-label="关闭表单" onClick={resetForm}><Icon name="close" size={23}/></button>
+        </div>
+        <div className="plan-fields">
+          <label>任务名称<input autoFocus required maxLength={200} value={title} onChange={e => setTitle(e.target.value)} /></label>
+          <label>目标时长（分钟）<input required type="number" min="0.001" max="1440" step="any" value={minutes} onChange={e => setMinutes(e.target.value)} /></label>
+        </div>
+        <label>任务描述<span>选填</span>
+          <textarea rows={5} maxLength={4000} value={description} onChange={e => setDescription(e.target.value)} placeholder="写下背景、步骤或参考资料" />
+        </label>
+        <label>预期成果<span>选填</span>
+          <textarea rows={2} maxLength={4000} value={outcome} onChange={e => setOutcome(e.target.value)} placeholder="做到什么程度就算完成？" />
+        </label>
+        {editing?.source_kind === 'google_calendar' && <p className="view-note">任务描述仅保存在本机，预期成果会同步到 Google 日历的事件说明。</p>}
+        <div className="form-actions">
+          <button type="submit">{busy ? '保存中…' : editing ? '保存修改' : '创建任务'}</button>
+          <button type="button" className="plain" onClick={resetForm}>取消</button>
+        </div>
+      </fieldset>
+    </form>;
+  }
+
+  function taskPanel(runningId?: string) {
+    return <aside id="task-list" className="plans" aria-label="今日任务" aria-busy={loading}>
+      {error && <div className="error" role="alert">{error} <button className="plain" onClick={() => void load()}>重新读取</button></div>}
+      {notice && <div className="notice" role="status">{notice}</div>}
+      {formOpen ? editor() : !runningId && showDetails && current ? <>
+        <div className="row-between">
+          <button className="plain" onClick={() => setDetailId(null)}><Icon name="back" />返回清单</button>
+          <button className="plain" disabled={busy || readonly(current)} onClick={() => edit(current)}><Icon name="edit" />编辑任务</button>
+        </div>
+        <h2>任务详情</h2>
+        {readonly(current) && <p className="view-note">此日历计划只读，仍可正常计时。</p>}
+        <TaskNotes task={current} />
+      </> : <>
+        <div className="row-between">
+          <h1>{showAll ? '全部任务' : '今日任务'}</h1>
+          <button className="plain add-plan" disabled={busy} onClick={startCreate}><Icon name="plus" />新建任务</button>
+        </div>
+        <div className="date-options">
+          <button className="plain" title={report?.time_zone} aria-expanded={filters} onClick={() => setFilters(!filters)}>
+            {showAll ? '全部日期' : today ?? '今天'} <Icon name="down" size={16} />
+          </button>
+          {filters && <div>
+            <label className="checkbox-label"><input type="checkbox" checked={showAll} onChange={e => { setShowAll(e.target.checked); setFilters(false); }}/>全部日期</label>
+            <button className="plain" disabled={loading || busy} onClick={() => { setFilters(false); onChanged?.(); }}><Icon name="sync" />刷新</button>
+            <small>{report?.time_zone}</small>
+          </div>}
+        </div>
+        <div className="plan-items">
+          {!pending.length && <p className="view-note">{loading ? '正在读取本地任务…' : '暂无待办任务，点击「新建任务」开始。'}</p>}
+          <ul>{pending.map(task => row(task, runningId))}</ul>
+          {completed.length > 0 && <details className="completed-group">
+            <summary><Icon name="right" size={16} />已完成 {completed.length}</summary>
+            <ul>{completed.map(task => row(task, runningId))}</ul>
+          </details>}
+        </div>
+        <footer title={duration(report?.total_active_ms ?? 0)}>
+          <Icon name="clock" size={18} /> 今日已专注
+          <strong>{total >= 60 && `${Math.floor(total / 60)} 小时 `}{total % 60} 分钟</strong>
+          <span>·</span>完成 {report ? completedRounds(report) : 0} 轮
+        </footer>
+      </>}
+    </aside>;
+  }
+
+  return <>
+    <TimerPanel task={current} mini={mini} compact={compact} defaults={settings}
+      onEnterMini={onEnterMini} onExpand={onExpand} onGoToday={onGoToday}
+      themeButton={themeButton} onExitRequested={onExitRequested} renderTasks={taskPanel}
+      planning={formOpen} showingDetails={showDetails} cumulative={current ? doneMs(current) : 0}
+      toggleDetails={() => { if (!formOpen) setDetailId(showDetails ? null : current?.task_id ?? null); }}
+      onChanged={onChanged} />
+    {inspectedTask && <Drawer title="任务详情" onClose={() => setInspectedTask(null)}>
+      <h2>{inspectedTask.title}</h2>
+      <p className="view-note">{inspectedTask.source_kind === 'google_calendar' ? (readonly(inspectedTask) ? 'Google 日历 · 只读计划' : 'Google 日历') : '本地任务'} · 累计有效 {duration(doneMs(inspectedTask))}</p>
+      <TaskNotes task={inspectedTask} />
+    </Drawer>}
+  </>;
 }

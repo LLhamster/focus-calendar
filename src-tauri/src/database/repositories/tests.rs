@@ -4,6 +4,7 @@ fn input(title: &str) -> TaskInput {
     TaskInput {
         title: title.to_owned(),
         target_ms: 1_500_000,
+        description: String::new(),
         expected_outcome: "完成一道题".into(),
         time_zone: "Asia/Shanghai".into(),
         planned_start_utc: None,
@@ -253,4 +254,50 @@ fn newer_schema_is_refused_without_downgrading() {
             .unwrap(),
         future_version
     );
+}
+
+#[test]
+fn description_is_independent_and_history_keeps_the_start_snapshot() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("db");
+    let mut repo = TaskRepository::open(&path).unwrap();
+    let mut plan = input("任务描述");
+    plan.description = "  第一行\n第二行  ".into();
+    let task = repo.create(plan).unwrap();
+    let session = repo
+        .timer_command(
+            &Uuid::new_v4().to_string(),
+            0,
+            crate::timer::TimerAction::Start {
+                task_id: task.task_id.clone(),
+                focus_ms: 60000,
+                short_break_ms: 5000,
+                long_break_ms: 15000,
+            },
+        )
+        .unwrap();
+    let started = session.session.unwrap();
+    let date = chrono::DateTime::from_timestamp_millis(started.started_at)
+        .unwrap()
+        .date_naive()
+        .to_string();
+    assert_eq!(started.task.description, "第一行\n第二行");
+    repo.timer_command(
+        &Uuid::new_v4().to_string(),
+        session.revision,
+        crate::timer::TimerAction::Finish,
+    )
+    .unwrap();
+    let mut edit = input("任务描述");
+    edit.expected_outcome = "新成果".into();
+    repo.update(&task.task_id, task.local_revision, edit)
+        .unwrap();
+    drop(repo);
+    let repo = TaskRepository::open(&path).unwrap();
+    let tasks = repo.list().unwrap();
+    assert!(tasks[0].description.is_empty());
+    assert_eq!(tasks[0].expected_outcome, "新成果");
+    let report = repo.day_report(&date, "UTC").unwrap();
+    assert_eq!(report.sessions[0].description, "第一行\n第二行");
+    assert_eq!(report.sessions[0].expected_outcome, "完成一道题");
 }

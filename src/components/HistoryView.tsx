@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Drawer, TaskNotes } from './Controls';
 import { SelectField } from './SelectField';
 import { isTauri } from '@tauri-apps/api/core';
 import {
-  desktopService, duration, localTime, noteCategoryLabels, pauseReasonLabels,
+  completedRounds, desktopService, duration, localTime, noteCategoryLabels, pauseReasonLabels,
   type DayReport, type ExecutionNote, type ExportResult, type HistoryEvent, type HistorySession,
 } from '../services/reports';
 import { errorMessage, taskService, type Task } from '../services/tasks';
@@ -25,6 +26,7 @@ function eventTag(event: HistoryEvent): string {
 }
 
 export function HistoryView({ report, date, onDate }: { report: DayReport | null; date: string; onDate: (date: string) => void }) {
+  const [selected, setSelected] = useState<string | null>(null);
   const [events, setEvents] = useState<Record<string, HistoryEvent[]>>({});
   const [eventScope, setEventScope] = useState<Record<string, 'session' | 'task'>>({});
   const [notes, setNotes] = useState<Record<string, ExecutionNote[]>>({});
@@ -145,7 +147,7 @@ export function HistoryView({ report, date, onDate }: { report: DayReport | null
 
   return <section className="history-view" aria-labelledby="history-title">
     <div className="view-heading"><h1 id="history-title">执行历史</h1><label>查看日期<input type="date" value={date} onChange={event => { if (event.target.value) { setEvents({}); setNotes({}); onDate(event.target.value); } }} /></label></div>
-    <p>按显示时区分摊有效时间。跨日周期会在相关日期显示；暂停、休息和取消片段不计入有效时长。</p>
+    {report && <p>{report.time_zone} · 有效专注 {duration(report.total_active_ms)} · 完成 {completedRounds(report)} 轮</p>}
     <details className="reflection-box">
       <summary>导出结构化执行报告（ZIP）</summary>
       <form onSubmit={e => { e.preventDefault(); void runExport(false); }}>
@@ -180,62 +182,73 @@ export function HistoryView({ report, date, onDate }: { report: DayReport | null
       const archivedNotes = sessionNotes?.filter(note => !note.is_active) ?? [];
       const draft = drafts[session.session_id];
       return <li key={session.session_id}>
-        <div className="task-summary"><h2>{session.title}</h2><span>{session.state === 'cancelled' ? '已取消' : session.end_reason === 'completed' ? '自然完成' : session.end_reason === 'early_end' ? '提前结束' : '未结束'}</span></div>
-        <p>{localTime(session.started_at, report.time_zone)} → {session.ended_at ? localTime(session.ended_at, report.time_zone) : '尚未结束'}</p>
-        <p>本日有效 {duration(session.day_active_ms)} · 周期原始累计 {duration(session.confirmed_active_ms)} · 周期目标 {duration(session.target_ms)}</p>
-        <details><summary>查看 {session.segments.length} 个专注片段</summary><ul>{session.segments.map(segment => <li key={segment.segment_id}>{localTime(segment.started_at, report.time_zone)} → {localTime(segment.ended_at, report.time_zone)} · {duration(segment.active_ms)}{!segment.valid ? ' · 不计入统计' : ''}{segment.recovery_reason ? ' · 用户确认补计' : ''}</li>)}</ul></details>
-        <div className="history-actions">
-          <button className="secondary" disabled={busy !== null} onClick={() => void showEvents(session, 'session')}>{busy === `session:${session.session_id}` ? '读取中…' : '查看本周期时间线'}</button>
-          <button className="secondary" disabled={busy !== null} onClick={() => void showEvents(session, 'task')}>{busy === `task:${session.session_id}` ? '读取中…' : '查看任务完整时间线'}</button>
-          <button className="secondary" disabled={busy !== null} onClick={() => void loadNotes(session.session_id)}>{busy === `notes:${session.session_id}` ? '读取中…' : '查看 / 管理复盘笔记'}</button>
-        </div>
-        {sessionNotes && <div className="reflection-box">
-          <h3>复盘笔记（当前有效 {activeNotes.length} 条）</h3>
-          {activeNotes.length === 0 ? <p className="view-note">暂无复盘笔记，可在下方补充。</p> : <ul className="note-list">{activeNotes.map(note => <li key={note.note_id}>
-            <div><strong>{noteCategoryLabels[note.category]}</strong> <small>v{note.version} · {localTime(note.created_at, report.time_zone)}{note.rating ? ` · ${note.rating} 分` : ''}</small></div>
-            <p>{note.content}</p>
-            <div className="task-actions">
-              <button type="button" className="secondary" disabled={busy !== null} onClick={() => setDrafts(current => ({ ...current, [session.session_id]: { category: note.category, content: note.content, rating: note.rating ? String(note.rating) : '', supersedes_id: note.note_id } }))}>修订为新版本</button>
-              <button type="button" className="text-button" disabled={busy !== null} onClick={() => void removeNote(session, note.note_id)}>清除笔记</button>
-            </div>
-          </li>)}</ul>}
-          {archivedNotes.length > 0 && <details><summary>查看 {archivedNotes.length} 条历史修订版本</summary><ul className="note-list">{archivedNotes.map(note => <li key={note.note_id}><strong>{noteCategoryLabels[note.category]}</strong> <small>v{note.version}（已被取代）· {localTime(note.created_at, report.time_zone)}</small><p>{note.content}</p></li>)}</ul></details>}
-          {draft && <form className="note-form" onSubmit={e => void submitNote(e, session)}>
-            <h4>{draft.supersedes_id ? '修订复盘笔记（将保留旧版本）' : '添加复盘笔记'}</h4>
-            <fieldset disabled={busy !== null}>
-              <label>类别<SelectField
-                value={draft.category}
-                disabled={!!draft.supersedes_id}
-                onChange={next => setDrafts(current => ({ ...current, [session.session_id]: { ...draft, category: next as ExecutionNote['category'] } }))}
-                options={Object.entries(noteCategoryLabels).map(([key, label]) => ({ value: key, label }))}
-              /></label>
-              <label>主观专注评分<span>选填，1–5 分</span><SelectField
-                value={draft.rating}
-                onChange={next => setDrafts(current => ({ ...current, [session.session_id]: { ...draft, rating: next } }))}
-                options={[
-                  { value: '', label: '不评分' },
-                  ...[5, 4, 3, 2, 1].map(score => ({ value: String(score), label: `${score} 分` })),
-                ]}
-              /></label>
-              <label>内容<textarea rows={2} maxLength={4000} value={draft.content} onChange={e => setDrafts(current => ({ ...current, [session.session_id]: { ...draft, content: e.target.value } }))} placeholder="写下产出、中断原因或复盘想法" /></label>
-              <div className="form-actions">
-                <button type="submit">{draft.supersedes_id ? '保存新版本' : '保存笔记'}</button>
-                {draft.supersedes_id && <button type="button" className="secondary" onClick={() => setDrafts(current => ({ ...current, [session.session_id]: { category: 'outcome', content: '', rating: '', supersedes_id: null } }))}>取消修订</button>}
+        <button className="plain history-row" onClick={() => setSelected(session.session_id)}>
+          <span>{new Date(session.started_at).toLocaleTimeString('zh-CN', {timeZone: report.time_zone, hour: '2-digit', minute:'2-digit'})}</span>
+          <strong>{session.title}</strong>
+          <span>{session.state === 'cancelled' ? '已取消' : duration(session.day_active_ms)}</span>
+          <span className="accent">查看详情</span>
+        </button>
+        {selected === session.session_id && <Drawer title="专注记录" onClose={() => setSelected(null)}>
+          <div className="task-summary"><h2>{session.title}</h2><span>{session.state === 'cancelled' ? '已取消' : session.end_reason === 'completed' ? '自然完成' : session.end_reason === 'early_end' ? '提前结束' : '未结束'}</span></div>
+          <TaskNotes task={session} />
+          <p>{localTime(session.started_at, report.time_zone)} → {session.ended_at ? localTime(session.ended_at, report.time_zone) : '尚未结束'}</p>
+          <p>本日有效 {duration(session.day_active_ms)} · 周期原始累计 {duration(session.confirmed_active_ms)} · 周期目标 {duration(session.target_ms)}</p>
+          <details><summary>查看 {session.segments.length} 个专注片段</summary><ul>{session.segments.map(segment => <li key={segment.segment_id}>{localTime(segment.started_at, report.time_zone)} → {localTime(segment.ended_at, report.time_zone)} · {duration(segment.active_ms)}{!segment.valid ? ' · 不计入统计' : ''}{segment.recovery_reason ? ' · 用户确认补计' : ''}</li>)}</ul></details>
+          <div className="history-actions">
+            <button className="secondary" disabled={busy !== null} onClick={() => void showEvents(session, 'session')}>{busy === `session:${session.session_id}` ? '读取中…' : '查看本周期时间线'}</button>
+            <button className="secondary" disabled={busy !== null} onClick={() => void showEvents(session, 'task')}>{busy === `task:${session.session_id}` ? '读取中…' : '查看任务完整时间线'}</button>
+            <button className="secondary" disabled={busy !== null} onClick={() => void loadNotes(session.session_id)}>{busy === `notes:${session.session_id}` ? '读取中…' : '查看 / 管理复盘笔记'}</button>
+          </div>
+          {error && <p className="error" role="alert">{error}</p>}
+          {notice && <p className="notice" role="status">{notice}</p>}
+          {sessionNotes && <div className="reflection-box">
+            <h3>复盘笔记（当前有效 {activeNotes.length} 条）</h3>
+            {activeNotes.length === 0 ? <p className="view-note">暂无复盘笔记，可在下方补充。</p> : <ul className="note-list">{activeNotes.map(note => <li key={note.note_id}>
+              <div><strong>{noteCategoryLabels[note.category]}</strong> <small>v{note.version} · {localTime(note.created_at, report.time_zone)}{note.rating ? ` · ${note.rating} 分` : ''}</small></div>
+              <p>{note.content}</p>
+              <div className="task-actions">
+                <button type="button" className="secondary" disabled={busy !== null} onClick={() => setDrafts(current => ({ ...current, [session.session_id]: { category: note.category, content: note.content, rating: note.rating ? String(note.rating) : '', supersedes_id: note.note_id } }))}>修订为新版本</button>
+                <button type="button" className="text-button" disabled={busy !== null} onClick={() => void removeNote(session, note.note_id)}>清除笔记</button>
               </div>
-            </fieldset>
-          </form>}
-        </div>}
-        {events[session.session_id] && <>
-          <p className="view-note">当前展示：{eventScope[session.session_id] === 'task' ? '任务完整时间线（含任务变更与各次专注）' : '本周期执行时间线'}</p>
-          <ol className="event-list">{events[session.session_id].map(event => <li key={event.event_id}>
-            <span>{localTime(event.occurred_at, report.time_zone)}</span> {eventNames[event.event_type] ?? event.event_type} <small>{eventTag(event)}</small>
-            {event.event_type === 'duration_corrected' && event.payload.recovery && <p>修正前 {duration(event.payload.recovery.original_active_ms)}，本次补计 {event.payload.recovery.credited_ms} 毫秒</p>}
-            {event.event_type === 'focus_paused' && event.payload.pause_reason && <p>暂停原因（自述）：{pauseReasonLabels[event.payload.pause_reason.code] ?? event.payload.pause_reason.code}{event.payload.pause_reason.text ? ` — ${event.payload.pause_reason.text}` : ''}</p>}
-            {event.event_type === 'session_cancelled' && event.payload.excluded_from_focus_totals && <p>已标记排除有效专注统计</p>}
-            {(event.event_type === 'note_added' || event.event_type === 'note_revised') && <p>{event.payload.redacted ? '对应笔记内容已由用户清除' : `${noteCategoryLabels[(event.payload.category as ExecutionNote['category']) ?? 'reflection'] ?? event.payload.category} · v${event.payload.version ?? 1}${event.payload.rating ? ` · ${event.payload.rating} 分` : ''}`}</p>}
-            {(event.event_type === 'task_completed' || event.event_type === 'task_reopened') && event.payload.before_status && event.payload.after_status && <p>状态：{event.payload.before_status} → {event.payload.after_status}</p>}
-          </li>)}</ol>
-        </>}
+            </li>)}</ul>}
+            {archivedNotes.length > 0 && <details><summary>查看 {archivedNotes.length} 条历史修订版本</summary><ul className="note-list">{archivedNotes.map(note => <li key={note.note_id}><strong>{noteCategoryLabels[note.category]}</strong> <small>v{note.version}（已被取代）· {localTime(note.created_at, report.time_zone)}</small><p>{note.content}</p></li>)}</ul></details>}
+            {draft && <form className="note-form" onSubmit={e => void submitNote(e, session)}>
+              <h4>{draft.supersedes_id ? '修订复盘笔记（将保留旧版本）' : '添加复盘笔记'}</h4>
+              <fieldset disabled={busy !== null}>
+                <label>类别<SelectField
+                  value={draft.category}
+                  disabled={!!draft.supersedes_id}
+                  onChange={next => setDrafts(current => ({ ...current, [session.session_id]: { ...draft, category: next as ExecutionNote['category'] } }))}
+                  options={Object.entries(noteCategoryLabels).map(([key, label]) => ({ value: key, label }))}
+                /></label>
+                <label>主观专注评分<span>选填，1–5 分</span><SelectField
+                  value={draft.rating}
+                  onChange={next => setDrafts(current => ({ ...current, [session.session_id]: { ...draft, rating: next } }))}
+                  options={[
+                    { value: '', label: '不评分' },
+                    ...[5, 4, 3, 2, 1].map(score => ({ value: String(score), label: `${score} 分` })),
+                  ]}
+                /></label>
+                <label>内容<textarea rows={2} maxLength={4000} value={draft.content} onChange={e => setDrafts(current => ({ ...current, [session.session_id]: { ...draft, content: e.target.value } }))} placeholder="写下产出、中断原因或复盘想法" /></label>
+                <div className="form-actions">
+                  <button type="submit">{draft.supersedes_id ? '保存新版本' : '保存笔记'}</button>
+                  {draft.supersedes_id && <button type="button" className="secondary" onClick={() => setDrafts(current => ({ ...current, [session.session_id]: { category: 'outcome', content: '', rating: '', supersedes_id: null } }))}>取消修订</button>}
+                </div>
+              </fieldset>
+            </form>}
+          </div>}
+          {events[session.session_id] && <>
+            <p className="view-note">当前展示：{eventScope[session.session_id] === 'task' ? '任务完整时间线（含任务变更与各次专注）' : '本周期执行时间线'}</p>
+            <ol className="event-list">{events[session.session_id].map(event => <li key={event.event_id}>
+              <span>{localTime(event.occurred_at, report.time_zone)}</span> {eventNames[event.event_type] ?? event.event_type} <small>{eventTag(event)}</small>
+              {event.event_type === 'duration_corrected' && event.payload.recovery && <p>修正前 {duration(event.payload.recovery.original_active_ms)}，本次补计 {event.payload.recovery.credited_ms} 毫秒</p>}
+              {event.event_type === 'focus_paused' && event.payload.pause_reason && <p>暂停原因（自述）：{pauseReasonLabels[event.payload.pause_reason.code] ?? event.payload.pause_reason.code}{event.payload.pause_reason.text ? ` — ${event.payload.pause_reason.text}` : ''}</p>}
+              {event.event_type === 'session_cancelled' && event.payload.excluded_from_focus_totals && <p>已标记排除有效专注统计</p>}
+              {(event.event_type === 'note_added' || event.event_type === 'note_revised') && <p>{event.payload.redacted ? '对应笔记内容已由用户清除' : `${noteCategoryLabels[(event.payload.category as ExecutionNote['category']) ?? 'reflection'] ?? event.payload.category} · v${event.payload.version ?? 1}${event.payload.rating ? ` · ${event.payload.rating} 分` : ''}`}</p>}
+              {(event.event_type === 'task_completed' || event.event_type === 'task_reopened') && event.payload.before_status && event.payload.after_status && <p>状态：{event.payload.before_status} → {event.payload.after_status}</p>}
+            </li>)}</ol>
+          </>}
+        </Drawer>}
       </li>;
     })}</ul>}
     <p className="view-note">记录区分系统观测事实与用户自述；取消周期保留过程但排除有效专注统计。</p>

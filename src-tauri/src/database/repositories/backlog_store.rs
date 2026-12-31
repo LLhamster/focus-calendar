@@ -503,7 +503,8 @@ impl TaskRepository {
         let task = self.create(TaskInput {
             title: current.title.clone(),
             target_ms,
-            expected_outcome: current.note.clone(),
+            description: current.note.clone(),
+            expected_outcome: String::new(),
             time_zone: time_zone.to_owned(),
             planned_start_utc: None,
             planned_end_utc: None,

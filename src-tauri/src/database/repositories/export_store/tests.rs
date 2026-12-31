@@ -93,6 +93,7 @@ fn export_handles_cross_midnight_context_only_notes_newlines_recovery_and_cancel
         .create(TaskInput {
             title: "中文任务 | 第一行".into(),
             target_ms: 120_000,
+            description: "当前描述".into(),
             expected_outcome: "期望产出\n第二行".into(),
             time_zone: "UTC".into(),
             planned_start_utc: Some("2026-12-23T23:58:00Z".into()),
@@ -104,6 +105,12 @@ fn export_handles_cross_midnight_context_only_notes_newlines_recovery_and_cancel
 
     // Seed a cross-midnight finished session with a normal segment and a recovery-corrected segment.
     let sid = "sess-cross";
+    repo.connection
+        .execute(
+            "INSERT INTO settings(key,value) VALUES('session_description:sess-cross',?1)",
+            ["专注开始时的描述"],
+        )
+        .unwrap();
     repo.connection
         .execute(
             "INSERT INTO focus_sessions(session_id,task_id,device_id,state,title_snapshot,expected_outcome_snapshot,target_ms_snapshot,focus_target_ms,time_zone_snapshot,started_at,ended_at,end_reason,last_checkpoint_at,confirmed_active_ms) VALUES(?1,?2,'dev1','finished',?3,?4,120000,120000,'UTC',?5,?6,'completed',?6,120000)",
@@ -210,6 +217,9 @@ fn export_handles_cross_midnight_context_only_notes_newlines_recovery_and_cancel
         .collect();
     assert_eq!(sessions.len(), 2);
     let cross = sessions.iter().find(|s| s["session_id"] == sid).unwrap();
+    let current: serde_json::Value = serde_json::from_slice(get("/tasks.jsonl")).unwrap();
+    assert_eq!(current["description"], "当前描述");
+    assert_eq!(cross["description_snapshot"], "专注开始时的描述");
     assert_eq!(cross["active_notes"].as_array().unwrap().len(), 1);
     assert_eq!(
         cross["active_notes"][0]["content"],
@@ -253,6 +263,7 @@ fn export_refuses_silent_overwrite_and_leaves_no_artifacts_on_failure() {
         .create(TaskInput {
             title: "稳定性测试".into(),
             target_ms: 60_000,
+            description: String::new(),
             expected_outcome: "".into(),
             time_zone: "UTC".into(),
             planned_start_utc: None,

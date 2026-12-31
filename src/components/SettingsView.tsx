@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { version } from '../../package.json';
 import { SelectField } from './SelectField';
 import { isTauri } from '@tauri-apps/api/core';
 import {
@@ -292,7 +293,7 @@ export function SettingsView({
     finally { setAuthBusy(false); }
   }
 
-  return <section className="settings-view" aria-labelledby="settings-title"><h1 id="settings-title">设置</h1>
+  return <section className="settings-view" aria-labelledby="settings-title"><h1 id="settings-title">偏好设置</h1>
     <form onSubmit={save}><fieldset disabled={busy}>
       <label>显示时区<input required list="time-zones" value={draft.time_zone} onChange={event => setDraft({ ...draft, time_zone: event.target.value })} /></label>
       <datalist id="time-zones">{['Asia/Shanghai', 'UTC', 'Asia/Tokyo', 'Europe/London', 'America/New_York'].map(zone => <option key={zone} value={zone} />)}</datalist>
@@ -315,8 +316,8 @@ export function SettingsView({
       <p>关闭后可从托盘或再次启动应用恢复窗口。要退出程序，请使用“退出应用”；活动周期会先暂停并询问确认。</p>
       <button type="submit">{busy ? '保存中…' : '保存设置'}</button>
     </fieldset></form>{error && <p role="alert" className="error">{error}</p>}{notice && <p role="status" className="notice">{notice}</p>}
-    <div className="reflection-box">
-      <h2>Google Calendar 账号（0.1）</h2>
+    <details className="reflection-box">
+      <summary>Google Calendar 账号</summary>
       <p className="view-note">使用 Google Cloud Desktop OAuth（PKCE S256 + 本地回环）连接。访问与刷新令牌仅保存于系统凭据库，绝不写入 SQLite；离线本地任务与计时独立于 Google 账号。</p>
       <form onSubmit={e => void saveOAuthClient(e)}>
         <fieldset disabled={authBusy}>
@@ -379,9 +380,9 @@ export function SettingsView({
           {crossSummaries[account.account_id].anomalies.length > 0 && <ul className="note-list">{crossSummaries[account.account_id].anomalies.map(a => <li key={a.anomaly_id}><strong>[{a.kind}]</strong> {a.detail}</li>)}</ul>}
         </div>}
       </li>)}</ul>}
-    </div>
-    <div className="reflection-box">
-      <h2>数据备份、恢复与健康检查（0.3）</h2>
+    </details>
+    <details className="reflection-box">
+      <summary>数据备份、恢复与健康检查</summary>
       <p className="view-note">使用 SQLite 在线备份与完整性校验；恢复前自动保全当前数据库副本，损坏或高版本备份会被安全拒绝。</p>
       <label>备份输出目录<input value={backupDir} onChange={e => setBackupDir(e.target.value)} placeholder="备份保存目录" /></label>
       <div className="form-actions">
@@ -393,11 +394,11 @@ export function SettingsView({
         <button type="button" className="text-button" disabled={authBusy || !restorePath.trim()} onClick={() => void runRestore()}>校验并安全恢复备份</button>
       </div>
       {health && <p className="view-note">v{health.schema_version} · {health.integrity_check} · {health.journal_mode} · 任务 {health.tasks_count} · 周期 {health.sessions_count} · 片段 {health.segments_count} · 事件 {health.events_count} · 笔记 {health.notes_count} · 分析 {health.analysis_runs_count} · 查询 {health.query_elapsed_ms} ms</p>}
-    </div>
-    <div className="reflection-box">
-      <h2>软件更新（GitHub Releases）</h2>
+    </details>
+    <details className="reflection-box" open={initialUpdate?.has_update}>
+      <summary>软件更新</summary>
       <p className="view-note">检查 <code>LLhamster/focus-calendar</code> 仓库的最新正式 Release，支持一键下载安装包并启动安装。</p>
-      <p className="view-note">当前版本：<strong>v{updateResult?.current_version ?? '0.5.3'}</strong>{updateResult ? ` · 最新版本：v${updateResult.latest_version}` : ''}</p>
+      <p className="view-note">当前版本：<strong>v{updateResult?.current_version ?? version}</strong>{updateResult ? ` · 最新版本：v${updateResult.latest_version}` : ''}</p>
       <div className="form-actions">
         <button type="button" disabled={updateBusy} onClick={() => void checkUpdates()}>{updateBusy ? '检查中…' : '检查更新'}</button>
         {updateResult?.has_update && updateResult.download_url && updateResult.asset_name && (
@@ -414,6 +415,6 @@ export function SettingsView({
       {updateResult?.has_update && updateResult.release_notes && (
         <pre className="update-notes">{updateResult.release_notes}</pre>
       )}
-    </div>
+    </details>
   </section>;
 }

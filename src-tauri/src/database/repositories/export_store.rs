@@ -74,7 +74,7 @@ impl TaskRepository {
 
         {
             let mut stmt = tx.prepare(
-                "SELECT session_id,task_id,device_id,state,title_snapshot,expected_outcome_snapshot,target_ms_snapshot,focus_target_ms,planned_start_snapshot,planned_end_snapshot,all_day_start_snapshot,all_day_end_snapshot,time_zone_snapshot,started_at,ended_at,end_reason,confirmed_active_ms,last_checkpoint_at FROM focus_sessions WHERE (?1 IS NULL OR task_id=?1) ORDER BY started_at ASC",
+                "SELECT session_id,task_id,device_id,state,title_snapshot,expected_outcome_snapshot,target_ms_snapshot,focus_target_ms,planned_start_snapshot,planned_end_snapshot,all_day_start_snapshot,all_day_end_snapshot,time_zone_snapshot,started_at,ended_at,end_reason,confirmed_active_ms,last_checkpoint_at,COALESCE((SELECT value FROM settings WHERE key='session_description:'||focus_sessions.session_id),'') FROM focus_sessions WHERE (?1 IS NULL OR task_id=?1) ORDER BY started_at ASC",
             )?;
             let rows = stmt.query_map([request.task_id.as_deref()], |r| {
                 Ok((
@@ -85,6 +85,7 @@ impl TaskRepository {
                         state: r.get(3)?,
                         title_snapshot: r.get(4)?,
                         expected_outcome_snapshot: r.get(5)?,
+                        description_snapshot: r.get(18)?,
                         target_ms_snapshot: r.get(6)?,
                         focus_target_ms: r.get(7)?,
                         planned_start_snapshot: r.get(8)?,
@@ -256,14 +257,7 @@ impl TaskRepository {
 
         let mut tasks = Vec::new();
         for tid in &task_ids {
-            let task = tx
-                .query_row(
-                    "SELECT task_id,title,status,target_ms,expected_outcome,time_zone,planned_start_utc,planned_end_utc,all_day_start_date,all_day_end_date,local_revision,deleted_at,source_kind,account_id,managed FROM tasks WHERE task_id=?1",
-                    [tid],
-                    Self::read_task,
-                )
-                .optional()?;
-            if let Some(task) = task {
+            if let Some(task) = Self::lookup_task(&tx, tid)? {
                 tasks.push(task);
             }
         }

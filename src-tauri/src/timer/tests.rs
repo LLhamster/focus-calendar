@@ -6,6 +6,7 @@ pub fn task() -> Task {
         title: "Original".into(),
         status: "open".into(),
         target_ms: 120_000,
+        description: String::new(),
         expected_outcome: "Result".into(),
         time_zone: "Asia/Shanghai".into(),
         planned_start_utc: None,

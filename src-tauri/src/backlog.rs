@@ -523,6 +523,8 @@ mod tests {
         assert_eq!(promoted_item.status, "promoted");
         assert_eq!(created_task.target_ms, 30 * 60_000);
         assert_eq!(created_task.title, "弄懂 Rust Pin/Unpin");
+        assert_eq!(created_task.description, item_a.note);
+        assert!(created_task.expected_outcome.is_empty());
 
         repo_a
             .delete_backlog_item(&item_b.item_id, item_b.revision)

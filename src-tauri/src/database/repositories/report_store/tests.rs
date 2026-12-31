@@ -66,6 +66,7 @@ fn notification_claim_is_durable_and_disabled_completion_is_not_replayed() {
         .create(TaskInput {
             title: "Notify".into(),
             target_ms: 1000,
+            description: String::new(),
             expected_outcome: "".into(),
             time_zone: "UTC".into(),
             planned_start_utc: None,
@@ -125,6 +126,7 @@ fn task_and_session_timeline_tracks_full_lifecycle_and_pause_reasons() {
         .create(TaskInput {
             title: "复盘闭环任务".into(),
             target_ms: 1_500_000,
+            description: String::new(),
             expected_outcome: "完成设计并验证".into(),
             time_zone: "Asia/Shanghai".into(),
             planned_start_utc: None,
@@ -140,6 +142,7 @@ fn task_and_session_timeline_tracks_full_lifecycle_and_pause_reasons() {
             TaskInput {
                 title: "复盘闭环任务（更新）".into(),
                 target_ms: 1_800_000,
+                description: String::new(),
                 expected_outcome: "完成设计、代码与复盘".into(),
                 time_zone: "Asia/Shanghai".into(),
                 planned_start_utc: None,
@@ -343,6 +346,7 @@ fn cancelled_session_marks_excluded_and_note_deletion_clears_versions_and_redact
         .create(TaskInput {
             title: "取消与隐私清理".into(),
             target_ms: 1_500_000,
+            description: String::new(),
             expected_outcome: "".into(),
             time_zone: "UTC".into(),
             planned_start_utc: None,

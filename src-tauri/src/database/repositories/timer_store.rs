@@ -245,6 +245,15 @@ impl TaskRepository {
             };
             transaction.execute("INSERT INTO focus_sessions(session_id,task_id,device_id,state,title_snapshot,expected_outcome_snapshot,target_ms_snapshot,planned_start_snapshot,planned_end_snapshot,all_day_start_snapshot,all_day_end_snapshot,time_zone_snapshot,started_at,ended_at,end_reason,last_checkpoint_at,confirmed_active_ms,revision,focus_target_ms) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19) ON CONFLICT(session_id) DO UPDATE SET state=excluded.state,ended_at=excluded.ended_at,end_reason=excluded.end_reason,last_checkpoint_at=excluded.last_checkpoint_at,confirmed_active_ms=excluded.confirmed_active_ms,revision=excluded.revision",
                 params![session.id,task.task_id,device,state,task.title,task.expected_outcome,task.target_ms,task.planned_start_utc,task.planned_end_utc,task.all_day_start_date,task.all_day_end_date,task.time_zone,session.started_at,session.ended_at,session.end_reason,if snapshot.state == "recovery_required" {snapshot.recovery.as_ref().map(|r|r.from_utc).unwrap_or(engine.last_utc)}else{engine.last_utc},session.active_ms,snapshot.revision,session.target_ms])?;
+            if matches!(action, Some(TimerAction::Start { .. })) && !task.description.is_empty() {
+                transaction.execute(
+                    "INSERT INTO settings(key,value) VALUES(?1,?2)",
+                    params![
+                        format!("session_description:{}", session.id),
+                        task.description
+                    ],
+                )?;
+            }
             for (ordinal, segment) in session.segments.iter().enumerate() {
                 transaction.execute("INSERT INTO focus_segments(segment_id,session_id,ordinal,started_at_utc,ended_at_utc,active_ms,valid,recovery_reason) VALUES(?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(segment_id) DO UPDATE SET ended_at_utc=excluded.ended_at_utc,active_ms=excluded.active_ms,valid=excluded.valid,recovery_reason=excluded.recovery_reason",
                     params![segment.id,session.id,ordinal as i64,segment.started_at,segment.ended_at,segment.active_ms,state != "cancelled",segment.recovery_reason])?;

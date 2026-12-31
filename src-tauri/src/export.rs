@@ -40,6 +40,7 @@ pub struct ExportSessionRecord {
     pub state: String,
     pub title_snapshot: String,
     pub expected_outcome_snapshot: String,
+    pub description_snapshot: String,
     pub target_ms_snapshot: i64,
     pub focus_target_ms: i64,
     pub planned_start_snapshot: Option<String>,

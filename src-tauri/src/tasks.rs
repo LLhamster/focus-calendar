@@ -35,6 +35,8 @@ impl std::error::Error for AppError {}
 pub struct TaskInput {
     pub title: String,
     pub target_ms: i64,
+    #[serde(default)]
+    pub description: String,
     pub expected_outcome: String,
     pub time_zone: String,
     pub planned_start_utc: Option<String>,
@@ -46,6 +48,10 @@ pub struct TaskInput {
 impl TaskInput {
     pub fn validate(mut self) -> Result<Self, AppError> {
         self.title = self.title.trim().to_owned();
+        self.description = self.description.trim().to_owned();
+        if self.description.chars().count() > 4000 {
+            return Err(AppError::new("validation", "任务描述不能超过 4000 个字符"));
+        }
         self.expected_outcome = self.expected_outcome.trim().to_owned();
         if self.title.is_empty() || self.title.chars().count() > 200 {
             return Err(AppError::new("validation", "任务名称需为 1–200 个字符"));
@@ -107,6 +113,8 @@ pub struct Task {
     pub title: String,
     pub status: String,
     pub target_ms: i64,
+    #[serde(default)]
+    pub description: String,
     pub expected_outcome: String,
     pub time_zone: String,
     pub planned_start_utc: Option<String>,
